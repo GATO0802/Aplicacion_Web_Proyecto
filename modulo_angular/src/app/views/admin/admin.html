@@ -1,40 +1,54 @@
-<div class="admin-shell">
-  <header class="admin-header">
+<div class="admin-shell" (keydown.escape)="cerrarMenu()">
+  <header class="admin-topbar">
     <div>
       <h1>Panel Administrador</h1>
-      <p>Control total de citas y operaciones del estudio.</p>
+      <p>{{ descripcionSeccion() }}</p>
     </div>
-    <div class="admin-actions">
-      <label>
-        Buscar (cliente o tatuador):
-        <input
-          type="text"
-          [value]="searchText()"
-          (keydown.enter)="buscarPorEnter($any($event.target).value); $event.preventDefault()"
-          placeholder="Escribe y presiona Enter"
-        />
-      </label>
-      <label>
-        Estado:
-        <select [value]="estadoFiltro()" (change)="setEstadoFiltro($any($event.target).value)">
-          <option>Todos</option>
-          <option>Confirmada</option>
-          <option>Pendiente</option>
-          <option>En diseño</option>
-          <option>Completada</option>
-          <option>Cancelada</option>
-        </select>
-      </label>
-      <div class="admin-buttons">
-        <button class="secondary" (click)="exportarCsv()">Exportar CSV</button>
-        <button class="secondary" (click)="imprimir()">Imprimir Panel</button>
-      </div>
-    </div>
+    <button
+      class="menu-toggle"
+      type="button"
+      [attr.aria-expanded]="menuAbierto()"
+      aria-controls="admin-navigation"
+      [attr.aria-label]="menuAbierto() ? 'Cerrar menú de administración' : 'Abrir menú de administración'"
+      (click)="toggleMenu()"
+    >
+      <span></span><span></span><span></span>
+    </button>
   </header>
+
+  <div *ngIf="menuAbierto()" class="admin-menu-backdrop" (click)="cerrarMenu()">
+    <nav id="admin-navigation" class="admin-menu" aria-label="Secciones de administración" (click)="$event.stopPropagation()">
+      <div class="admin-menu-heading">
+        <div>
+          <strong>Administración</strong>
+          <span>Elige una sección</span>
+        </div>
+        <button type="button" class="menu-close" aria-label="Cerrar menú" (click)="cerrarMenu()">×</button>
+      </div>
+      <button
+        *ngFor="let section of secciones"
+        type="button"
+        class="admin-menu-item"
+        [class.active]="seccionActiva() === section.id"
+        [attr.aria-current]="seccionActiva() === section.id ? 'page' : null"
+        (click)="seleccionarSeccion(section.id)"
+      >
+        <strong>{{ section.nombre }}</strong>
+        <span>{{ section.descripcion }}</span>
+      </button>
+    </nav>
+  </div>
 
   <p *ngIf="loadError()" class="admin-load-error">{{ loadError() }}</p>
 
-  <section class="summary-grid">
+  <section *ngIf="seccionActiva() === 'resumen'" class="admin-section">
+    <div class="section-header admin-section-heading">
+      <div>
+        <h2>Resumen general</h2>
+        <span>Estado actual de las citas y operaciones del estudio.</span>
+      </div>
+    </div>
+    <div class="summary-grid">
     <div class="summary-card">
       <span>Total citas</span>
       <strong>{{ totalCitas() }}</strong>
@@ -67,100 +81,46 @@
       <span>Citas próximas 72h</span>
       <strong>{{ proximas72h() }}</strong>
     </div>
+    </div>
   </section>
 
-  <section class="panel-card invoice-panel">
-    <div class="section-header">
+  <section *ngIf="seccionActiva() === 'citas'" class="admin-section">
+    <header class="admin-header">
       <div>
-        <h2>Facturación</h2>
-        <span>Busca una cita, actualiza su estado y genera su factura.</span>
+        <h2>Citas registradas</h2>
+        <p>Busca, filtra, actualiza o exporta las citas del estudio.</p>
       </div>
-    </div>
-    <div class="invoice-controls">
-      <label>
-        Buscar cita
-        <input [value]="facturaBusqueda()" (input)="setFacturaBusqueda($any($event.target).value)" placeholder="Cliente, tatuador, fecha, estado o ID" />
-      </label>
-      <label>
-        Cita
-        <select [value]="citaFacturaId()" (change)="seleccionarCitaFactura($any($event.target).value)">
-          <option value="">Selecciona una cita</option>
-          <option *ngFor="let cita of citasParaFacturar()" [value]="cita.id">{{ cita.cliente }} · {{ cita.fecha }} · {{ cita.estilo }}</option>
-        </select>
-      </label>
-      <label *ngIf="citaFactura()">
-        Estado
-        <select [value]="estadoFactura()" (change)="estadoFactura.set($any($event.target).value); facturaMensaje.set('')">
-          <option>Confirmada</option>
-          <option>Pendiente</option>
-          <option>En diseño</option>
-          <option>Completada</option>
-          <option>Cancelada</option>
-        </select>
-      </label>
-      <button *ngIf="citaFactura()" class="secondary" type="button" (click)="guardarEstadoFactura()">Guardar estado</button>
-    </div>
-    <p *ngIf="citasParaFacturar().length === 0" class="empty-artists">
-      {{ facturaBusqueda() ? 'No hay citas que coincidan con la búsqueda.' : 'No hay citas disponibles para facturación.' }}
-    </p>
-    <p *ngIf="facturaMensaje()" class="invoice-success">{{ facturaMensaje() }}</p>
+      <div class="admin-actions">
+        <label>
+          Buscar (cliente o tatuador):
+          <input
+            type="text"
+            [value]="searchText()"
+            (keydown.enter)="buscarPorEnter($any($event.target).value); $event.preventDefault()"
+            placeholder="Escribe y presiona Enter"
+          />
+        </label>
+        <label>
+          Estado:
+          <select [value]="estadoFiltro()" (change)="setEstadoFiltro($any($event.target).value)">
+            <option>Todos</option>
+            <option>Confirmada</option>
+            <option>Pendiente</option>
+            <option>En diseño</option>
+            <option>Completada</option>
+            <option>Cancelada</option>
+          </select>
+        </label>
+        <div class="admin-buttons">
+          <button class="secondary" (click)="exportarCsv()">Exportar CSV</button>
+          <button class="secondary" (click)="imprimir()">Imprimir citas</button>
+        </div>
+      </div>
+    </header>
 
-    <article *ngIf="citaFactura() as cita; else sinFactura" class="invoice-preview">
-      <div class="invoice-heading"><div><span>INK &amp; IRON</span><h3>Factura de cita</h3></div><strong>N.° {{ cita.id.slice(0, 8).toUpperCase() }}</strong></div>
-      <div class="invoice-details"><span><b>Cliente:</b> {{ cita.cliente }}</span><span><b>Fecha:</b> {{ formatearFecha(cita.fecha) }}</span><span><b>Tatuador:</b> {{ cita.tatuador }}</span><span><b>Estado:</b> {{ estadoFactura() }}</span><span><b>Estilo:</b> {{ cita.estilo }}</span><span><b>Zona:</b> {{ cita.zonaCuerpo }}</span></div>
-      <p *ngIf="cita.observaciones" class="invoice-notes"><b>Observaciones:</b> {{ cita.observaciones }}</p>
-      <div class="invoice-total">Total: ${{ cita.precio.toFixed(2) }}</div>
-      <button class="primary" type="button" [disabled]="cita.estado !== 'Completada'" (click)="imprimirFactura()">Imprimir factura</button>
-      <p *ngIf="cita.estado !== 'Completada'" class="invoice-print-note">Guarda la cita como Completada para habilitar la impresión.</p>
-    </article>
-    <ng-template #sinFactura><p class="empty-artists">Selecciona una cita para preparar su factura.</p></ng-template>
-  </section>
-
-  <section class="panel-card artists-panel">
+    <section class="panel-card appointments-panel" id="panel-citas">
     <div class="section-header">
-      <div>
-        <h2>Tatuadores</h2>
-        <span>Administra los nombres disponibles para las reservas.</span>
-      </div>
-    </div>
-    <div class="artist-add-form">
-      <input [ngModel]="nuevoTatuador()" (ngModelChange)="nuevoTatuador.set($event)" (blur)="nuevoTatuador.set(capitalizarPrimeraLetra(nuevoTatuador()))" placeholder="Nombre del tatuador" (keydown.enter)="agregarTatuador(); $event.preventDefault()" />
-      <button class="primary" type="button" (click)="agregarTatuador()">Agregar tatuador</button>
-    </div>
-    <p *ngIf="artistError()" class="admin-load-error">{{ artistError() }}</p>
-    <p *ngIf="!artistError() && !tatuadores().length" class="empty-artists">Aún no hay tatuadores registrados.</p>
-    <div *ngIf="tatuadores().length" class="artist-list">
-      <div *ngFor="let tatuador of tatuadores()" class="artist-item">
-        <span>{{ tatuador.nombre }}</span>
-        <button class="danger" type="button" (click)="retirarTatuador(tatuador.id, tatuador.nombre)">Retirar</button>
-      </div>
-    </div>
-  </section>
-
-  <section class="panel-card">
-    <div class="section-header">
-      <div>
-        <h2>Datos para abonos</h2>
-        <span>El cliente verá estos datos y el monto para transferir antes de enviar su solicitud.</span>
-      </div>
-    </div>
-    <form class="payment-settings-form" (ngSubmit)="guardarConfiguracionPago()">
-      <label>Banco<input [ngModel]="configuracionPago().bank_name" (ngModelChange)="updateConfiguracionPago('bank_name', $event)" name="bank_name" required /></label>
-      <label>Titular de la cuenta<input [ngModel]="configuracionPago().account_holder" (ngModelChange)="updateConfiguracionPago('account_holder', $event)" name="account_holder" required /></label>
-      <label>Tipo de cuenta<input [ngModel]="configuracionPago().account_type" (ngModelChange)="updateConfiguracionPago('account_type', $event)" name="account_type" placeholder="Ahorros o corriente" required /></label>
-      <label>Número de cuenta<input [ngModel]="configuracionPago().account_number" (ngModelChange)="updateConfiguracionPago('account_number', $event)" name="account_number" required /></label>
-      <label>Cédula/RUC del titular<input [ngModel]="configuracionPago().account_id_number" (ngModelChange)="updateConfiguracionPago('account_id_number', $event)" name="account_id_number" required /></label>
-      <label>Monto fijo del abono (USD)<input type="number" min="0.01" step="0.01" [ngModel]="configuracionPago().deposit_amount" (ngModelChange)="updateConfiguracionPago('deposit_amount', $event)" name="deposit_amount" required /></label>
-      <button class="primary" type="submit">Guardar datos de abono</button>
-    </form>
-    <p *ngIf="errorConfiguracionPago()" class="admin-load-error">{{ errorConfiguracionPago() }}</p>
-    <p *ngIf="mensajeConfiguracionPago()" class="invoice-success">{{ mensajeConfiguracionPago() }}</p>
-    <p class="payment-review-note">El comprobante no verifica por sí solo el pago. Revisa la transferencia en tu banca y luego confirma la cita desde su tarjeta.</p>
-  </section>
-
-  <section class="panel-card" id="panel-citas">
-    <div class="section-header">
-      <h2>Citas registradas</h2>
+      <h2>Citas</h2>
       <span>{{ filteredCitas().length }} resultados</span>
     </div>
 
@@ -242,14 +202,14 @@
           </div>
         </div>
         <div class="card-actions">
-              <button
-                class="success"
-                type="button"
-                [disabled]="cita.estado === 'Confirmada' || !cita.paymentReceiptUrl"
-                (click)="confirmarCita(cita)"
-              >
-                Verificar y confirmar pago
-              </button>
+          <button
+            class="success"
+            type="button"
+            [disabled]="cita.estado === 'Confirmada' || !cita.paymentReceiptUrl"
+            (click)="confirmarCita(cita)"
+          >
+            Verificar y confirmar pago
+          </button>
           <button class="primary" (click)="guardar(cita)">Guardar</button>
           <button class="danger" (click)="eliminar(cita.id)">Eliminar</button>
         </div>
@@ -261,5 +221,96 @@
       <span>Página {{ page() }} de {{ totalPages() }}</span>
       <button (click)="nextPage()" [disabled]="page() === totalPages()">Siguiente</button>
     </footer>
+    </section>
   </section>
+
+  <section *ngIf="seccionActiva() === 'facturacion'" class="panel-card invoice-panel admin-section">
+    <div class="section-header">
+      <div>
+        <h2>Facturación</h2>
+        <span>Busca una cita, actualiza su estado y genera su factura.</span>
+      </div>
+    </div>
+    <div class="invoice-controls">
+      <label>
+        Buscar cita
+        <input [value]="facturaBusqueda()" (input)="setFacturaBusqueda($any($event.target).value)" placeholder="Cliente, tatuador, fecha, estado o ID" />
+      </label>
+      <label>
+        Cita
+        <select [value]="citaFacturaId()" (change)="seleccionarCitaFactura($any($event.target).value)">
+          <option value="">Selecciona una cita</option>
+          <option *ngFor="let cita of citasParaFacturar()" [value]="cita.id">{{ cita.cliente }} · {{ cita.fecha }} · {{ cita.estilo }}</option>
+        </select>
+      </label>
+      <label *ngIf="citaFactura()">
+        Estado
+        <select [value]="estadoFactura()" (change)="estadoFactura.set($any($event.target).value); facturaMensaje.set('')">
+          <option>Confirmada</option>
+          <option>Pendiente</option>
+          <option>En diseño</option>
+          <option>Completada</option>
+          <option>Cancelada</option>
+        </select>
+      </label>
+      <button *ngIf="citaFactura()" class="secondary" type="button" (click)="guardarEstadoFactura()">Guardar estado</button>
+    </div>
+    <p *ngIf="citasParaFacturar().length === 0" class="empty-artists">
+      {{ facturaBusqueda() ? 'No hay citas que coincidan con la búsqueda.' : 'No hay citas disponibles para facturación.' }}
+    </p>
+    <p *ngIf="facturaMensaje()" class="invoice-success">{{ facturaMensaje() }}</p>
+
+    <article *ngIf="citaFactura() as cita; else sinFactura" class="invoice-preview">
+      <div class="invoice-heading"><div><span>INK &amp; IRON</span><h3>Factura de cita</h3></div><strong>N.° {{ cita.id.slice(0, 8).toUpperCase() }}</strong></div>
+      <div class="invoice-details"><span><b>Cliente:</b> {{ cita.cliente }}</span><span><b>Fecha:</b> {{ formatearFecha(cita.fecha) }}</span><span><b>Tatuador:</b> {{ cita.tatuador }}</span><span><b>Estado:</b> {{ estadoFactura() }}</span><span><b>Estilo:</b> {{ cita.estilo }}</span><span><b>Zona:</b> {{ cita.zonaCuerpo }}</span></div>
+      <p *ngIf="cita.observaciones" class="invoice-notes"><b>Observaciones:</b> {{ cita.observaciones }}</p>
+      <div class="invoice-total">Total: ${{ cita.precio.toFixed(2) }}</div>
+      <button class="primary" type="button" [disabled]="cita.estado !== 'Completada'" (click)="imprimirFactura()">Imprimir factura</button>
+      <p *ngIf="cita.estado !== 'Completada'" class="invoice-print-note">Guarda la cita como Completada para habilitar la impresión.</p>
+    </article>
+    <ng-template #sinFactura><p class="empty-artists">Selecciona una cita para preparar su factura.</p></ng-template>
+  </section>
+
+  <section *ngIf="seccionActiva() === 'tatuadores'" class="panel-card artists-panel admin-section">
+    <div class="section-header">
+      <div>
+        <h2>Tatuadores</h2>
+        <span>Administra los nombres disponibles para las reservas.</span>
+      </div>
+    </div>
+    <div class="artist-add-form">
+      <input [ngModel]="nuevoTatuador()" (ngModelChange)="nuevoTatuador.set($event)" (blur)="nuevoTatuador.set(capitalizarPrimeraLetra(nuevoTatuador()))" placeholder="Nombre del tatuador" (keydown.enter)="agregarTatuador(); $event.preventDefault()" />
+      <button class="primary" type="button" (click)="agregarTatuador()">Agregar tatuador</button>
+    </div>
+    <p *ngIf="artistError()" class="admin-load-error">{{ artistError() }}</p>
+    <p *ngIf="!artistError() && !tatuadores().length" class="empty-artists">Aún no hay tatuadores registrados.</p>
+    <div *ngIf="tatuadores().length" class="artist-list">
+      <div *ngFor="let tatuador of tatuadores()" class="artist-item">
+        <span>{{ tatuador.nombre }}</span>
+        <button class="danger" type="button" (click)="retirarTatuador(tatuador.id, tatuador.nombre)">Retirar</button>
+      </div>
+    </div>
+  </section>
+
+  <section *ngIf="seccionActiva() === 'abonos'" class="panel-card admin-section">
+    <div class="section-header">
+      <div>
+        <h2>Datos para abonos</h2>
+        <span>El cliente verá estos datos y el monto para transferir antes de enviar su solicitud.</span>
+      </div>
+    </div>
+    <form class="payment-settings-form" (ngSubmit)="guardarConfiguracionPago()">
+      <label>Banco<input [ngModel]="configuracionPago().bank_name" (ngModelChange)="updateConfiguracionPago('bank_name', $event)" name="bank_name" required /></label>
+      <label>Titular de la cuenta<input [ngModel]="configuracionPago().account_holder" (ngModelChange)="updateConfiguracionPago('account_holder', $event)" name="account_holder" required /></label>
+      <label>Tipo de cuenta<input [ngModel]="configuracionPago().account_type" (ngModelChange)="updateConfiguracionPago('account_type', $event)" name="account_type" placeholder="Ahorros o corriente" required /></label>
+      <label>Número de cuenta<input [ngModel]="configuracionPago().account_number" (ngModelChange)="updateConfiguracionPago('account_number', $event)" name="account_number" required /></label>
+      <label>Cédula/RUC del titular<input [ngModel]="configuracionPago().account_id_number" (ngModelChange)="updateConfiguracionPago('account_id_number', $event)" name="account_id_number" required /></label>
+      <label>Monto fijo del abono (USD)<input type="number" min="0.01" step="0.01" [ngModel]="configuracionPago().deposit_amount" (ngModelChange)="updateConfiguracionPago('deposit_amount', $event)" name="deposit_amount" required /></label>
+      <button class="primary" type="submit">Guardar datos de abono</button>
+    </form>
+    <p *ngIf="errorConfiguracionPago()" class="admin-load-error">{{ errorConfiguracionPago() }}</p>
+    <p *ngIf="mensajeConfiguracionPago()" class="invoice-success">{{ mensajeConfiguracionPago() }}</p>
+    <p class="payment-review-note">El comprobante no verifica por sí solo el pago. Revisa la transferencia en tu banca y luego confirma la cita desde su tarjeta.</p>
+  </section>
+
 </div>

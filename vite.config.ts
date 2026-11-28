@@ -34,5 +34,8 @@ export default defineConfig({
         ws: true
       }
     }
+  },
+  preview: {
+    proxy: {}
   }
 })

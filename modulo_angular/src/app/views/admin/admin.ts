@@ -16,6 +16,8 @@ const ALLOWED_STATUS_FILTERS = new Set([
   'Cancelada'
 ]);
 
+type AdminSection = 'resumen' | 'citas' | 'facturacion' | 'tatuadores' | 'abonos';
+
 function readStatusFilter(): string {
   const saved = localStorage.getItem(FILTER_STORAGE_KEY);
   if (!saved) return 'Todos';
@@ -33,6 +35,15 @@ function readStatusFilter(): string {
   styleUrls: ['./admin.css']
 })
 export class AdminComponent {
+  menuAbierto = signal(false);
+  seccionActiva = signal<AdminSection>('resumen');
+  readonly secciones: Array<{ id: AdminSection; nombre: string; descripcion: string }> = [
+    { id: 'resumen', nombre: 'Resumen', descripcion: 'Indicadores del estudio' },
+    { id: 'citas', nombre: 'Citas', descripcion: 'Consulta y administra las citas' },
+    { id: 'facturacion', nombre: 'Facturación', descripcion: 'Prepara e imprime facturas' },
+    { id: 'tatuadores', nombre: 'Tatuadores', descripcion: 'Administra el equipo del estudio' },
+    { id: 'abonos', nombre: 'Datos de abono', descripcion: 'Configura los datos para transferencias' }
+  ];
   citas: CitasService['citas'];
   tatuadores: CitasService['tatuadores'];
   private accesoService: AccesoService;
@@ -75,6 +86,24 @@ export class AdminComponent {
     void this.citasService.getConfiguracionPago()
       .then(settings => this.configuracionPago.set(settings))
       .catch((error: unknown) => this.errorConfiguracionPago.set(error instanceof Error ? error.message : 'No se pudo cargar la configuración de abonos.'));
+  }
+
+  seleccionarSeccion(section: AdminSection) {
+    this.seccionActiva.set(section);
+    this.menuAbierto.set(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  toggleMenu() {
+    this.menuAbierto.update(open => !open);
+  }
+
+  descripcionSeccion(): string {
+    return this.secciones.find(section => section.id === this.seccionActiva())?.descripcion ?? '';
+  }
+
+  cerrarMenu() {
+    this.menuAbierto.set(false);
   }
 
   searchText = signal('');

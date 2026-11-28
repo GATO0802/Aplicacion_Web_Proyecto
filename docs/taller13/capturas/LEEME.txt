@@ -1,0 +1,4 @@
+Guarda aquí únicamente capturas reales tomadas durante las pruebas en Chrome.
+Nombres: manifiesto.png, service_worker.png, caso1.png a caso5.png,
+caso5_verificacion_online.png, reto_sin_red.png, reto_con_red.png y
+sesion_cerrada_sin_red.png.

@@ -1,0 +1,34 @@
+## Semana 13 · instalar y abrir sin señal
+
+### D1 · Qué se guarda al instalar
+
+- `BASE` en `public/sw.js` incluye `/`, el manifiesto, los dos íconos y las entradas `/react/`, `/vue/` y `/angular/`. Son los archivos que permiten abrir la experiencia INK & IRON y sus tres módulos.
+- Los bundles cambian de nombre en cada compilación. `guardarBase()` lee las referencias `src` y `href` de las páginas compiladas y guarda los recursos locales encontrados, incluido el CSS compilado; por eso los archivos de `/assets/` no se escriben a mano en `BASE`.
+- No se guardan respuestas de otros orígenes, las solicitudes con cabecera `Authorization` ni escrituras. En particular, los datos privados de Supabase no se conservan en caché: compartir la computadora no debe exponer citas o sesiones de otro usuario.
+
+### D2 · Primero la caché o primero la red
+
+| Petición | Estrategia | Por qué |
+| --- | --- | --- |
+| Bundles y recursos estáticos del mismo origen | Caché primero; se obtienen de la red y se guardan si aún no existen. | Sus nombres incluyen el hash del build y `guardarBase()` lee las rutas reales de cada HTML generado. |
+| `/` y las entradas HTML de los módulos | Red primero; si no responde, se entrega la copia guardada. | Así una actualización publicada se ve con red y la aplicación puede abrir sin señal. |
+| Lecturas de Supabase | Red, sin guardar respuestas privadas. | Los endpoints son de otro origen y pueden contener información personal de las citas. |
+| Escrituras (POST, PATCH, DELETE) | Solo red; el service worker no las intercepta. | No se debe fingir que una escritura sin conexión se guardó; la cola de escrituras pertenece a la semana 14. |
+
+### D3 · Lo que ve el usuario sin red
+
+- Con una visita previa, el HTML y los recursos de la contenedora y de los módulos que estaban en las páginas iniciales se precargan durante `install`. La visita que instala el service worker todavía no queda controlada por él; se debe recargar para probar la copia. Los datos de citas no se precargan por privacidad.
+- Una escritura sin red falla porque el service worker deja pasar los métodos distintos de GET. No se muestra una confirmación falsa; la sincronización de escrituras fuera de línea no corresponde a esta semana.
+- Tras cerrar sesión, recargar sin conexión no debe restablecer la sesión: se borra `localStorage` de autenticación en `cerrarSesion()` de `index.html`. El HTML puede abrir desde caché, pero se verá el inicio de sesión; en una computadora compartida no se debe mostrar una cuenta anterior.
+- En mi comprobación en Brave sin conexión, vi la pantalla de inicio y el aviso con la fecha de la copia. No inicié sesión ni comprobé citas o lecturas privadas de Supabase.
+
+> Las pruebas del caso 5 y del cierre de sesión quedaron registradas en `docs/taller13/casos.md` y `docs/taller13/reto.md`. La cita no se guardó sin conexión: después de reconectar y recargar permaneció Pendiente (`docs/taller13/capturas/caso5_verificacion_online.png`). El cierre de sesión sin red mostró el formulario de acceso (`docs/taller13/capturas/sesion_cerrada_sin_red.png`).
+
+### D4 · La copia dice de cuándo es (reto)
+
+- El service worker sabe que falló la red al ejecutar la estrategia red primero. Conserva la hora en `X-Ink-Iron-Cached-At` junto a la respuesta guardada y responde a `CHECK_OFFLINE_STATUS` con esa hora.
+- La página consulta al service worker usando `MessageChannel`; el propio JavaScript de la contenedora muestra u oculta el texto en un elemento `role="status"`. El service worker no manipula el DOM.
+- Los archivos de esta decisión son `public/sw.js`, `main.ts`, `index.html` y `style/style.css`.
+- En Brave, observé: «Sin conexión. Mostrando una copia guardada el 27 nov 2026, 3:26 p. m.». Al desactivar Offline y recargar, el aviso desapareció.
+
+> Guardé las capturas de la prueba sin conexión y con conexión en `docs/taller13/capturas/reto_sin_red.png` y `docs/taller13/capturas/reto_con_red.png`.

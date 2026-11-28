@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HashRouter, Routes, Route, Link } from 'react-router-dom';
 import './styles/App.css';
 import {
@@ -72,10 +72,20 @@ function quoteSimulatorUrl(id: string): string {
   return url.toString();
 }
 
-function CatalogCard({ item }: { item: CatalogDesign }) {
+function CatalogCard({ item, onPreviewImage }: { item: CatalogDesign; onPreviewImage: (item: CatalogDesign) => void }) {
   return (
     <article style={{ border: '1px solid #2b2b33', borderRadius: '10px', overflow: 'hidden', background: '#1b1b24' }}>
-      <img src={item.image_url} alt={item.name} style={{ width: '100%', height: '180px', objectFit: 'cover', display: 'block' }} />
+      <button
+        type="button"
+        onClick={() => onPreviewImage(item)}
+        aria-label={`Ampliar imagen de ${item.name}`}
+        style={{ position: 'relative', display: 'block', width: '100%', padding: 0, border: 0, background: 'transparent', cursor: 'zoom-in' }}
+      >
+        <img src={item.image_url} alt="" style={{ width: '100%', height: '180px', objectFit: 'cover', display: 'block' }} />
+        <span aria-hidden="true" style={{ position: 'absolute', right: '8px', bottom: '8px', padding: '4px 8px', borderRadius: '6px', background: 'rgba(0, 0, 0, 0.75)', color: '#fff', fontSize: '12px' }}>
+          Ampliar imagen
+        </span>
+      </button>
       <div style={{ padding: '12px' }}>
         <h3 style={{ margin: '0 0 8px', fontSize: '18px' }}>{item.name}</h3>
         <p style={{ margin: '0 0 4px' }}><strong>Artista:</strong> {item.artist}</p>
@@ -90,6 +100,47 @@ function CatalogCard({ item }: { item: CatalogDesign }) {
   );
 }
 
+function CatalogImagePreviewDialog({ item, onClose }: { item: CatalogDesign; onClose: () => void }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleClose = () => onClose();
+    dialog.addEventListener('close', handleClose);
+    dialog.showModal();
+
+    return () => {
+      dialog.removeEventListener('close', handleClose);
+      if (dialog.open) dialog.close();
+    };
+  }, [onClose]);
+
+  return (
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="catalog-image-preview-title"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) event.currentTarget.close();
+      }}
+      style={{ maxWidth: '92vw', maxHeight: '90vh', padding: '16px', border: '1px solid #fbbf24', borderRadius: '12px', background: '#111', color: '#fff' }}
+    >
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '16px', marginBottom: '12px' }}>
+        <h2 id="catalog-image-preview-title" style={{ margin: 0 }}>{item.name}</h2>
+        <button type="button" onClick={() => dialogRef.current?.close()} aria-label={`Cerrar imagen ampliada de ${item.name}`}>
+          Cerrar
+        </button>
+      </div>
+      <img
+        src={item.image_url}
+        alt={`${item.name}, diseño de ${item.artist}`}
+        style={{ display: 'block', maxWidth: '85vw', maxHeight: '75vh', width: 'auto', height: 'auto', objectFit: 'contain' }}
+      />
+    </dialog>
+  );
+}
+
 // PANTALLA PRINCIPAL: CATALOGO + BUSCADOR + CARGA ADMIN
 function PanelCatalogo() {
   const global = React.useContext(EstadoGlobalContext); 
@@ -97,6 +148,7 @@ function PanelCatalogo() {
   const [disenos, setDisenos] = useState<CatalogDesign[]>([]);
   const [cargandoCatalogo, setCargandoCatalogo] = useState(true);
   const [errorCatalogo, setErrorCatalogo] = useState('');
+  const [disenoAmpliado, setDisenoAmpliado] = useState<CatalogDesign | null>(null);
 
   const [nombreNuevo, setNombreNuevo] = useState('');
   const [artistaNuevo, setArtistaNuevo] = useState('');
@@ -281,7 +333,7 @@ function PanelCatalogo() {
           {cargandoCatalogo ? null : catalogoFiltradoHechos.length === 0 ? (
             <p>No hay tatuajes realizados con ese estilo.</p>
           ) : (
-            catalogoFiltradoHechos.map((item) => <CatalogCard key={item.id} item={item} />)
+            catalogoFiltradoHechos.map((item) => <CatalogCard key={item.id} item={item} onPreviewImage={setDisenoAmpliado} />)
           )}
         </div>
       </section>
@@ -294,13 +346,17 @@ function PanelCatalogo() {
           ) : (
             catalogoFiltradoProximos.map((item) => (
               <div key={item.id}>
-                <CatalogCard item={item} />
+                <CatalogCard item={item} onPreviewImage={setDisenoAmpliado} />
                 {isAdmin && <ProximoCardAdmin item={item} onEliminar={eliminarProximoTatuaje} onEditar={iniciarEdicion} />}
               </div>
             ))
           )}
         </div>
       </section>
+
+      {disenoAmpliado && (
+        <CatalogImagePreviewDialog item={disenoAmpliado} onClose={() => setDisenoAmpliado(null)} />
+      )}
 
       {isAdmin && editandoId && (
         <section style={{ border: '1px solid #2b2b33', borderRadius: '10px', padding: '16px', background: '#1b1b24', marginBottom: '20px' }}>

@@ -4,11 +4,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>INK & IRON | Estudio de Tatuajes Profesional</title>
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#d97706">
     <script src="https://cdn.tailwindcss.com/3.4.17"></script>
     <link href="https://fonts.googleapis.com/css2?family=Raleway:wght@300;400;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/style/style.css">
 </head>
 <body class="bg-[#0f0f0f] text-gray-100 font-['Raleway',sans-serif]">
+    <p id="offline-copy-status" class="offline-copy-status" role="status" aria-live="polite" hidden></p>
     
     <!-- CONTENEDOR DE LOGIN -->
     <div id="login-section" class="min-h-screen bg-gradient-to-b from-[#1a1a1a] to-[#0f0f0f] flex items-center justify-center px-4">
@@ -319,6 +322,9 @@
 
     <script type="module">
         import { supabase, SUPABASE_KEY, SUPABASE_URL } from '/lib/supabase.ts';
+        import { registerServiceWorker } from '/main.ts';
+
+        registerServiceWorker();
 
         const enDesarrolloLocal = ['localhost', '127.0.0.1'].includes(window.location.hostname);
         const rutas = enDesarrolloLocal

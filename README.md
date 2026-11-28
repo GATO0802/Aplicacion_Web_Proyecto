@@ -51,6 +51,17 @@ npm run build
 # Genera: dist/ con estructura de subcarpetas
 ```
 
+### Instalar y probar sin conexión
+El manifiesto y el service worker se activan en el build de producción, no con `npm run dev`.
+
+```bash
+npm run build
+npm run preview
+# Abre http://localhost:4173/
+```
+
+La contenedora y los recursos estáticos de React, Vue y Angular se pueden abrir desde sus copias locales. Las lecturas autenticadas de Supabase y las escrituras no se guardan en caché: las citas contienen datos privados y cualquier cambio requiere conexión.
+
 ## 🔐 Autenticación
 
 ### Flujo
