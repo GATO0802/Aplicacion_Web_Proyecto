@@ -12,6 +12,7 @@ import {
     type PaymentSettings,
     type TattooAnalysis
 } from '../services/clientPortal';
+import { estimateTattooPrice, isFullBackArea, isValidTattooSize, type TattooPriceEstimate } from '../services/tattooQuote';
 import { getCatalogDesigns, type CatalogDesign } from '../../../lib/tattoo-catalog';
 
 const route = useRoute();
@@ -22,10 +23,11 @@ const cliente = ref<string>('');
 const artista = ref<string>(AUTO_ASSIGN_ARTIST);
 const estilo = ref<string>('');
 const fecha = ref<string>(new Date().toISOString().split('T')[0]);
-const tamanoCm = ref<number>(10);
-const zonaCuerpo = ref<string>('Brazo');
+const tamanoCm = ref<number>(0);
+const zonaCuerpo = ref<string>('Espalda');
 const notas = ref<string>('');
 const precioSimulado = ref<number | null>(null);
+const rangoCotizado = ref<TattooPriceEstimate | null>(null);
 const imagenDiseno = ref<File | null>(null);
 const imagenPreviewUrl = ref('');
 const analisisImagen = ref<TattooAnalysis | null>(null);
@@ -130,9 +132,7 @@ function readAppointmentDraft(): AppointmentDraft | null {
     ];
     if (
         textFields.some(field => typeof value[field] !== 'string') ||
-        !Number.isFinite(value.tamanoCm) ||
-        value.tamanoCm < 5 ||
-        value.tamanoCm > 40 ||
+        !isValidTattooSize(value.tamanoCm, value.zonaCuerpo) ||
         !Number.isFinite(value.agendaPrecioManual) ||
         value.agendaPrecioManual < 0 ||
         !ESTADOS_CITA.has(value.agendaEstado)
@@ -209,37 +209,14 @@ function capitalizarPrimeraLetra(valor: string): string {
     return texto ? texto.charAt(0).toLocaleUpperCase('es-EC') + texto.slice(1) : '';
 }
 
-const precioEstimado = computed(() => {
-    const multiplicadorZona = {
-        Brazo: 1,
-        Costillas: 1.2,
-        Cuello: 1.3
-    } as const;
-
-    const base = (50 + (tamanoCm.value * 5))
-        * (multiplicadorZona[zonaCuerpo.value as keyof typeof multiplicadorZona] ?? 1);
-    const analysis = analisisImagen.value;
-    if (!analysis) return base;
-
-    const factorComplejidad = {
-        simple: 1,
-        media: 1.12,
-        alta: 1.25,
-        muy_alta: 1.4
-    }[analysis.complexity];
-    const factorColor = analysis.colors.length > 1 ? 1.12 : 1;
-    const factorSombreado = analysis.shading === 'alto' ? 1.12 : analysis.shading === 'medio' ? 1.05 : 1;
-    const factorLineas = analysis.lineDetail === 'alto' ? 1.12 : analysis.lineDetail === 'medio' ? 1.05 : 1;
-
-    return base * factorComplejidad * factorColor * factorSombreado * factorLineas;
-});
-
 const disenoCatalogoSeleccionado = computed(() => disenosCatalogo.value.find(diseno => diseno.id === disenoCatalogoId.value) ?? null);
+const disenoH3Seleccionado = computed(() => disenoCatalogoSeleccionado.value?.id.toLowerCase() === 'h-3');
 
 function seleccionarImagen(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
     precioSimulado.value = null;
+    rangoCotizado.value = null;
     analisisImagen.value = null;
     errorImagen.value = '';
     avisoCotizacion.value = '';
@@ -269,6 +246,7 @@ function seleccionarImagen(event: Event): void {
 
 function seleccionarDisenoCatalogo(): void {
     precioSimulado.value = null;
+    rangoCotizado.value = null;
     analisisImagen.value = null;
     errorImagen.value = '';
     avisoCotizacion.value = '';
@@ -310,6 +288,7 @@ onUnmounted(() => {
 
 watch([tamanoCm, zonaCuerpo, estilo, disenoCatalogoId], () => {
     precioSimulado.value = null;
+    rangoCotizado.value = null;
     analisisImagen.value = null;
     avisoCotizacion.value = '';
 });
@@ -323,12 +302,14 @@ const resumenCotizacion = computed(() => [
 ].join(' · '));
 
 const agendaPrecioAutomatico = computed(() => {
-    return Number((precioSimulado.value ?? 0).toFixed(2));
+    if (!rangoCotizado.value) return 0;
+    return Number(((rangoCotizado.value.min + rangoCotizado.value.max) / 2).toFixed(2));
 });
 
 const agendaPrecio = computed(() => esAdmin.value ? agendaPrecioManual.value : agendaPrecioAutomatico.value);
 
 const duracionEstimada = computed(() => {
+    if (tamanoCm.value === 0 && isFullBackArea(zonaCuerpo.value)) return 180;
     if (tamanoCm.value <= 10) return 60;
     if (tamanoCm.value <= 20) return 90;
     if (tamanoCm.value <= 30) return 120;
@@ -442,6 +423,10 @@ onMounted(async () => {
 
 const mostrarCotizacion = async (): Promise<void> => {
     if (!cliente.value.trim()) return;
+    if (!isValidTattooSize(tamanoCm.value, zonaCuerpo.value)) {
+        errorCotizacion.value = 'Indica un tamaño entre 1 y 40 cm. Deja 0 cm únicamente si eliges espalda completa.';
+        return;
+    }
     const imageUrl = disenoCatalogoSeleccionado.value?.image_url ?? null;
     if (!imagenDiseno.value && !imageUrl) {
         errorImagen.value = 'Sube una foto o selecciona un diseño del catálogo por su ID.';
@@ -453,6 +438,7 @@ const mostrarCotizacion = async (): Promise<void> => {
     avisoCotizacion.value = '';
     errorCotizacion.value = '';
     precioSimulado.value = null;
+    rangoCotizado.value = null;
     try {
         analisisImagen.value = await analyzeTattooDesign(
             imagenDiseno.value,
@@ -461,15 +447,27 @@ const mostrarCotizacion = async (): Promise<void> => {
             tamanoCm.value,
             zonaCuerpo.value
         );
-        precioSimulado.value = Number(precioEstimado.value.toFixed(2));
+        const sesionesEstimadas = disenoH3Seleccionado.value
+            ? { estimatedSessionsMin: 2, estimatedSessionsMax: 3 }
+            : analisisImagen.value;
+        rangoCotizado.value = estimateTattooPrice(
+            tamanoCm.value,
+            zonaCuerpo.value,
+            sesionesEstimadas,
+            disenoH3Seleccionado.value
+        );
+        precioSimulado.value = Number(((rangoCotizado.value.min + rangoCotizado.value.max) / 2).toFixed(2));
     } catch (error) {
-        console.error('No se pudo analizar el diseño; se usará la cotización base.', error);
+        console.error('No se pudo analizar el diseño:', error);
         analisisImagen.value = null;
-        precioSimulado.value = Number(precioEstimado.value.toFixed(2));
-        avisoCotizacion.value = 'No se pudo conectar con el análisis de IA. Se generó un precio base según tamaño y zona; el tatuador confirmará el precio final.';
+        precioSimulado.value = null;
+        rangoCotizado.value = null;
+        avisoCotizacion.value = 'No se pudo conectar con el servicio de análisis. No se generó una cotización; inténtalo de nuevo cuando el servicio esté disponible.';
     } finally {
         analizandoImagen.value = false;
     }
+
+    if (precioSimulado.value === null || !rangoCotizado.value) return;
 
     // Sincroniza el formulario de agendamiento con los datos simulados.
     agendaCliente.value = cliente.value.trim();
@@ -477,12 +475,12 @@ const mostrarCotizacion = async (): Promise<void> => {
     agendaArtista.value = artista.value.trim();
     agendaEstilo.value = estilo.value.trim();
     agendaZonaCuerpo.value = zonaCuerpo.value;
-    const detalleImagen = analisisImagen.value
-        ? `Análisis IA: ${analisisImagen.value.explanation}. Elementos: ${analisisImagen.value.elements.join(', ') || 'no identificados'}.`
+    const detalleImagen = analisisImagen.value && rangoCotizado.value
+        ? `Análisis IA: ${analisisImagen.value.explanation}. Elementos: ${analisisImagen.value.elements.join(', ') || 'no identificados'}. Cotización preliminar: $${rangoCotizado.value.min.toFixed(2)}–$${rangoCotizado.value.max.toFixed(2)} USD (${rangoCotizado.value.estimatedSessionsMin}–${rangoCotizado.value.estimatedSessionsMax} sesiones cuando aplica). Importe provisional registrado: $${precioSimulado.value?.toFixed(2)} USD; el artista debe confirmar el precio final antes de aceptar la cita.`
         : '';
     agendaObservaciones.value = [notas.value.trim(), detalleImagen].filter(Boolean).join('\n');
 
-    alert(`Cotización estimada para ${cliente.value}: $${precioSimulado.value.toFixed(2)}. No se guardó ninguna cita.`);
+    alert(`Rango preliminar para ${cliente.value}: $${rangoCotizado.value.min.toFixed(2)}–$${rangoCotizado.value.max.toFixed(2)} USD. El artista debe confirmar el precio final. No se guardó ninguna cita.`);
 };
 
 const agendarCita = async (): Promise<void> => {
@@ -497,8 +495,12 @@ const agendarCita = async (): Promise<void> => {
         alert('Completa todos los campos del formulario para agendar la cita.');
         return;
     }
+    if (!isValidTattooSize(tamanoCm.value, agendaZonaCuerpo.value)) {
+        alert('Indica un tamaño entre 1 y 40 cm. Deja 0 cm únicamente si la zona es espalda completa.');
+        return;
+    }
 
-    if (!esAdmin.value && precioSimulado.value === null) {
+    if (!esAdmin.value && (precioSimulado.value === null || !rangoCotizado.value)) {
         alert('Primero presiona "Simular Cita" para generar el precio automático.');
         return;
     }
@@ -545,7 +547,7 @@ const agendarCita = async (): Promise<void> => {
 
         alert(esAdmin.value
             ? 'Cita agendada correctamente.'
-            : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. La cita quedará pendiente hasta que el admin verifique el comprobante.`);
+            : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. Quedará pendiente hasta que se verifique el abono y el artista confirme el precio final.`);
         agendaCliente.value = '';
         agendaFecha.value = new Date().toISOString().split('T')[0];
         agendaArtista.value = esAdmin.value ? '' : AUTO_ASSIGN_ARTIST;
@@ -563,6 +565,7 @@ const agendarCita = async (): Promise<void> => {
         if (imagenPreviewUrl.value) URL.revokeObjectURL(imagenPreviewUrl.value);
         imagenPreviewUrl.value = '';
         precioSimulado.value = null;
+        rangoCotizado.value = null;
         analisisImagen.value = null;
         avisoCotizacion.value = '';
         agendaEstado.value = 'pendiente';
@@ -602,16 +605,38 @@ const agendarCita = async (): Promise<void> => {
                         <input type="date" v-model="fecha" :disabled="analizandoImagen" />
                     </div>
                     <div class="campo">
-                        <label>Tamaño (cm): {{ tamanoCm }}</label>
-                        <input type="range" min="5" max="40" v-model.number="tamanoCm" :disabled="analizandoImagen" />
+                        <label>Tamaño (cm): {{ tamanoCm === 0 ? '0 · espalda completa' : tamanoCm }}</label>
+                        <input type="range" min="0" max="40" step="1" v-model.number="tamanoCm" :disabled="analizandoImagen" />
+                        <small class="nota-cotizacion">0 cm significa espalda completa y solo se acepta con esa zona. Para otras zonas, indica entre 1 y 40 cm.</small>
                     </div>
                     <div class="campo">
-                        <label>Zona del Cuerpo</label>
-                        <select v-model="zonaCuerpo" :disabled="analizandoImagen">
-                            <option value="Brazo">Brazo</option>
-                            <option value="Costillas">Costillas</option>
-                            <option value="Cuello">Cuello</option>
-                        </select>
+                        <label for="zona-cuerpo">Zona del cuerpo</label>
+                        <input id="zona-cuerpo" v-model="zonaCuerpo" list="zonas-cuerpo" placeholder="Elige o escribe una zona" :disabled="analizandoImagen" required />
+                        <datalist id="zonas-cuerpo">
+                            <option value="Brazo"></option>
+                            <option value="Brazo superior"></option>
+                            <option value="Brazo inferior"></option>
+                            <option value="Antebrazo"></option>
+                            <option value="Muñeca"></option>
+                            <option value="Mano"></option>
+                            <option value="Dedos"></option>
+                            <option value="Hombro"></option>
+                            <option value="Pecho"></option>
+                            <option value="Costillas"></option>
+                            <option value="Abdomen"></option>
+                            <option value="Espalda"></option>
+                            <option value="Espalda completa"></option>
+                            <option value="Espalda alta"></option>
+                            <option value="Espalda baja"></option>
+                            <option value="Cuello"></option>
+                            <option value="Nuca"></option>
+                            <option value="Cabeza"></option>
+                            <option value="Muslo"></option>
+                            <option value="Rodilla"></option>
+                            <option value="Pantorrilla"></option>
+                            <option value="Tobillo"></option>
+                            <option value="Pie"></option>
+                        </datalist>
                     </div>
                     <div class="campo">
                         <label for="diseno-catalogo">Diseño del catálogo (opcional)</label>
@@ -634,11 +659,17 @@ const agendarCita = async (): Promise<void> => {
                         <textarea v-model="notas" @blur="notas = capitalizarPrimeraLetra(notas)" rows="3" placeholder="Detalles opcionales del diseño" :disabled="analizandoImagen"></textarea>
                     </div>
                     <div class="contenedor-costo">
-                        <span>{{ avisoCotizacion ? 'Precio base estimado' : 'Precio estimado por IA' }}</span>
-                        <strong v-if="precioSimulado !== null">${{ precioSimulado.toFixed(2) }}</strong>
+                        <span>{{ avisoCotizacion ? 'Cotización no disponible' : 'Rango preliminar estimado' }}</span>
+                        <strong v-if="rangoCotizado">${{ rangoCotizado.min.toFixed(2) }} – ${{ rangoCotizado.max.toFixed(2) }}</strong>
                         <strong v-else>—</strong>
                     </div>
                     <p v-if="avisoCotizacion" class="nota-cotizacion">{{ avisoCotizacion }}</p>
+                    <p v-if="rangoCotizado" class="nota-cotizacion">
+                        El importe provisional guardado será el punto medio (${{ agendaPrecioAutomatico.toFixed(2) }}). El rango completo queda anotado para que el artista confirme el precio final antes de aceptar la cita.
+                        <span v-if="tamanoCm > 15 || (tamanoCm === 0 && isFullBackArea(zonaCuerpo)) || disenoH3Seleccionado">
+                            Sesiones estimadas: {{ rangoCotizado.estimatedSessionsMin }}–{{ rangoCotizado.estimatedSessionsMax }}.
+                        </span>
+                    </p>
                     <div v-if="analisisImagen" class="resumen-analisis">
                         <strong>{{ analisisImagen.style || estilo || 'Estilo por definir' }} · Complejidad {{ analisisImagen.complexity.replace('_', ' ') }}</strong>
                         <span>Colores: {{ analisisImagen.colors.join(', ') || 'monocromático' }}</span>
@@ -646,7 +677,10 @@ const agendarCita = async (): Promise<void> => {
                         <span>Elementos: {{ analisisImagen.elements.join(', ') || 'sin identificar' }}</span>
                         <small>{{ analisisImagen.explanation }}</small>
                     </div>
-                    <p class="nota-cotizacion">La IA analiza la imagen usando un servicio externo. La estimación considera tamaño, zona, detalle, colores y sombras; el tatuador confirma el precio final.</p>
+                    <p class="nota-cotizacion">
+                        Referencia de mercado de Ecuador (2025): 3–5 cm $30–$60, 8–15 cm $70–$150 y proyectos grandes $180–$350 por sesión. Para 6–7 cm se muestra un intervalo amplio entre categorías. La fuente indica que mano, cuello, costillas y pie pueden aumentar el precio, pero no define un recargo fijo; el artista confirmará cualquier ajuste. En proyectos grandes, la IA estima sesiones considerando imagen, tamaño y zona. No es una tarifa definitiva:
+                        <a href="https://naocarabela.com/precios-tatuajes-ecuador/" target="_blank" rel="noopener noreferrer">fuente de referencia</a>.
+                    </p>
                     <p class="nota-cotizacion">La imagen no se guarda durante la cotización. Se guardará con la solicitud de cita, junto al comprobante que adjuntes.</p>
                     <p class="nota-cotizacion nota-cotizacion-secundaria">{{ resumenCotizacion }}</p>
                     <p v-if="errorCotizacion" class="nota-cotizacion error-imagen">{{ errorCotizacion }}</p>
@@ -696,7 +730,7 @@ const agendarCita = async (): Promise<void> => {
                             <input type="text" v-model="agendaZonaCuerpo" placeholder="Ej: Brazo, espalda" readonly required />
                         </div>
                         <div class="campo">
-                            <label>Precio</label>
+                            <label>Importe provisional (pendiente de confirmar)</label>
                             <input type="number" :value="precioSimulado !== null ? agendaPrecioAutomatico : ''" placeholder="Se genera al simular" readonly />
                         </div>
                     </div>
@@ -717,7 +751,12 @@ const agendarCita = async (): Promise<void> => {
                             <small class="nota-cotizacion">Banco: {{ datosPago.bank_name }} · Tipo: {{ datosPago.account_type || 'Pendiente de configurar' }}</small>
                             <small class="nota-cotizacion">Cuenta: {{ datosPago.account_number || 'Pendiente de configurar' }}</small>
                             <small v-if="datosPago.account_id_number" class="nota-cotizacion">Identificación: {{ datosPago.account_id_number }}</small>
-                            <strong class="monto-abono">Abono solicitado: ${{ Number(datosPago.deposit_amount || 0).toFixed(2) }}</strong>
+                            <strong class="monto-abono">
+                                Abono solicitado:
+                                {{ datosPago.deposit_amount && datosPago.deposit_amount > 0
+                                    ? `$${Number(datosPago.deposit_amount).toFixed(2)}`
+                                    : 'Pendiente de configuración' }}
+                            </strong>
                         </template>
                         <label for="comprobante-abono">Comprobante de transferencia *</label>
                         <input id="comprobante-abono" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="seleccionarComprobante" />
@@ -757,7 +796,7 @@ const agendarCita = async (): Promise<void> => {
                     </div>
                     <div class="campo"><label>Estilo</label><input type="text" v-model="agendaEstilo" @blur="agendaEstilo = capitalizarPrimeraLetra(agendaEstilo)" placeholder="Estilo de tatuaje" required /></div>
                     <div class="campo"><label>Zona del cuerpo</label><input type="text" v-model="agendaZonaCuerpo" @blur="agendaZonaCuerpo = capitalizarPrimeraLetra(agendaZonaCuerpo)" placeholder="Ej: Brazo, espalda" required /></div>
-                    <div class="campo"><label>Tamaño (cm): {{ tamanoCm }}</label><input type="range" min="5" max="40" v-model.number="tamanoCm" /></div>
+                    <div class="campo"><label>Tamaño (cm): {{ tamanoCm }}</label><input type="range" min="0" max="40" step="1" v-model.number="tamanoCm" /><small class="nota-cotizacion">0 cm solo representa espalda completa.</small></div>
                     <div class="campo"><label>Precio</label><input type="number" min="0" v-model.number="agendaPrecioManual" required /></div>
                 </div>
                 <div class="campo"><label>Observaciones</label><textarea v-model="agendaObservaciones" @blur="agendaObservaciones = capitalizarPrimeraLetra(agendaObservaciones)" rows="3" placeholder="Notas para el artista o el cliente"></textarea></div>

@@ -14,6 +14,7 @@
     "build": "npm run build:all && npm run copy-dist",
     "build:all": "tsc && vite build && cd modulo-react && npm run build && cd ../modulo_vue && npm run build && cd ../modulo_angular && npm run build",
     "copy-dist": "node scripts/copy-dist.js",
+    "check": "tsc --noEmit && tsc --noEmit -p modulo-react/tsconfig.app.json && ngc -p modulo_angular/tsconfig.app.json --noEmit && echo 0 errors and 0 warnings",
     "preview": "vite preview",
     "deploy": "npm run build && npm run preview",
     "verify": "node scripts/verify-setup.js"

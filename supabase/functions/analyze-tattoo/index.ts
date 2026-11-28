@@ -13,6 +13,11 @@ interface AnalysisRequest {
   bodyArea: string;
 }
 
+function isFullBackArea(bodyArea: string): boolean {
+  const normalized = bodyArea.trim().toLowerCase();
+  return normalized === 'espalda' || normalized === 'espalda completa';
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -50,9 +55,18 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: 'La solicitud de análisis no es válida.' }, { status: 400, headers: corsHeaders });
   }
 
-  const hasImage = typeof input.imageBase64 === 'string' || typeof input.imageUrl === 'string';
-  if (!hasImage || !Number.isFinite(input.sizeCm) || input.sizeCm < 5 || input.sizeCm > 40) {
-    return Response.json({ error: 'Incluye una imagen válida y un tamaño entre 5 y 40 cm.' }, { status: 400, headers: corsHeaders });
+  if (typeof input !== 'object' || input === null) {
+    return Response.json({ error: 'La solicitud de análisis no es válida.' }, { status: 400, headers: corsHeaders });
+  }
+
+  const hasImage = (typeof input.imageBase64 === 'string' && input.imageBase64.length > 0)
+    || (typeof input.imageUrl === 'string' && input.imageUrl.length > 0);
+  const validSize = Number.isFinite(input.sizeCm)
+    && input.sizeCm >= 0
+    && input.sizeCm <= 40
+    && (input.sizeCm > 0 || (typeof input.bodyArea === 'string' && isFullBackArea(input.bodyArea)));
+  if (!hasImage || !validSize || typeof input.bodyArea !== 'string' || !input.bodyArea.trim()) {
+    return Response.json({ error: 'Incluye una imagen, una zona y un tamaño válido. 0 cm solo se permite para espalda completa.' }, { status: 400, headers: corsHeaders });
   }
   if (input.imageBase64 && input.imageBase64.length > 7_000_000) {
     return Response.json({ error: 'La imagen supera el tamaño admitido para analizar.' }, { status: 413, headers: corsHeaders });
@@ -77,7 +91,7 @@ Deno.serve(async (request: Request) => {
       messages: [
         {
           role: 'system',
-          content: 'Analiza solo el diseño de tatuaje de la imagen. Devuelve JSON con: style (texto breve), colors (lista de colores dominantes), lineDetail (simple|medio|alto), shading (ninguno|medio|alto), complexity (simple|media|alta|muy_alta), elements (lista breve de elementos visibles) y explanation (resumen breve). No inventes tamaño corporal ni detalles que no se vean. La cotización es orientativa.'
+          content: 'Analiza el diseño de tatuaje y estima cuántas sesiones profesionales requeriría realizarlo, considerando la imagen, el tamaño indicado y la zona del cuerpo. Devuelve solo JSON con: style (texto breve), colors (lista de colores dominantes), lineDetail (simple|medio|alto), shading (ninguno|medio|alto), complexity (simple|media|alta|muy_alta), elements (lista breve de elementos visibles), explanation (resumen breve), estimatedSessionsMin (entero de 1 a 8) y estimatedSessionsMax (entero de 1 a 8, mayor o igual que estimatedSessionsMin). No inventes detalles visuales ni prometas un precio exacto; las sesiones y la cotización son preliminares y el artista debe confirmarlas.'
         },
         {
           role: 'user',
@@ -87,7 +101,7 @@ Deno.serve(async (request: Request) => {
           ]
         }
       ],
-      max_tokens: 350
+      max_tokens: 450
     })
   });
 
@@ -110,6 +124,17 @@ Deno.serve(async (request: Request) => {
     const complexity = ['simple', 'media', 'alta', 'muy_alta'].includes(String(analysis.complexity)) ? analysis.complexity : 'media';
     const colors = Array.isArray(analysis.colors) ? analysis.colors.filter((value): value is string => typeof value === 'string').slice(0, 6) : [];
     const elements = Array.isArray(analysis.elements) ? analysis.elements.filter((value): value is string => typeof value === 'string').slice(0, 6) : [];
+    const estimatedSessionsMin = analysis.estimatedSessionsMin;
+    const estimatedSessionsMax = analysis.estimatedSessionsMax;
+    if (
+      !Number.isInteger(estimatedSessionsMin)
+      || !Number.isInteger(estimatedSessionsMax)
+      || Number(estimatedSessionsMin) < 1
+      || Number(estimatedSessionsMax) > 8
+      || Number(estimatedSessionsMin) > Number(estimatedSessionsMax)
+    ) {
+      return Response.json({ error: 'El servicio no devolvió una estimación válida de sesiones.' }, { status: 502, headers: corsHeaders });
+    }
 
     return Response.json({
       style: typeof analysis.style === 'string' ? analysis.style.slice(0, 80) : '',
@@ -118,6 +143,8 @@ Deno.serve(async (request: Request) => {
       shading,
       complexity,
       elements,
+      estimatedSessionsMin,
+      estimatedSessionsMax,
       explanation: typeof analysis.explanation === 'string' ? analysis.explanation.slice(0, 300) : ''
     }, { headers: corsHeaders });
   } catch {

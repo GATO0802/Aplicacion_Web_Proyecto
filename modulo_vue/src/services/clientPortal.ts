@@ -1,4 +1,5 @@
 import { SUPABASE_KEY, getAuthenticatedSupabaseClient, supabase } from '../../../lib/supabase';
+import { isValidTattooSize, type TattooSessionEstimate } from './tattooQuote';
 
 export const AUTO_ASSIGN_ARTIST = '__AUTO_ASSIGN__';
 
@@ -36,7 +37,7 @@ export interface Appointment {
   payment_verified_at: string | null;
 }
 
-export interface TattooAnalysis {
+export interface TattooAnalysis extends TattooSessionEstimate {
   style: string;
   colors: string[];
   lineDetail: 'simple' | 'medio' | 'alto';
@@ -163,6 +164,9 @@ export async function analyzeTattooDesign(
   bodyArea: string
 ): Promise<TattooAnalysis> {
   if (!file && !imageUrl) throw new Error('Selecciona una foto o un diseño del catálogo.');
+  if (!isValidTattooSize(sizeCm, bodyArea)) {
+    throw new Error('Indica un tamaño entre 1 y 40 cm; 0 cm solo se permite para espalda completa.');
+  }
   let imageBase64: string | undefined;
   if (file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -193,7 +197,13 @@ export async function analyzeTattooDesign(
     }
   });
   if (error) throw new Error(error.message || 'No se pudo analizar la imagen.');
-  if (!data || typeof data.complexity !== 'string' || !Array.isArray(data.colors)) {
+  if (
+    !data
+    || typeof data.complexity !== 'string'
+    || !Array.isArray(data.colors)
+    || !Number.isInteger(data.estimatedSessionsMin)
+    || !Number.isInteger(data.estimatedSessionsMax)
+  ) {
     throw new Error('El servicio de análisis devolvió datos incompletos.');
   }
   return data as TattooAnalysis;

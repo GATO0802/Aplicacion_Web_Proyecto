@@ -37,6 +37,31 @@ describe('App', () => {
     expect(fixture.nativeElement.textContent).toContain('Panel Administrador');
   });
 
+  it('should show one admin section at a time through the hamburger menu', async () => {
+    await TestBed.configureTestingModule({
+      imports: [AdminComponent],
+      providers: [provideRouter([])],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(AdminComponent);
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+
+    expect(element.textContent).toContain('Resumen general');
+    expect(element.querySelector('.appointments-panel')).toBeNull();
+
+    (element.querySelector('.menu-toggle') as HTMLButtonElement).click();
+    fixture.detectChanges();
+    const billingOption = Array.from(element.querySelectorAll('.admin-menu-item'))
+      .find(button => button.textContent?.includes('Facturación')) as HTMLButtonElement;
+    billingOption.click();
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Busca una cita, actualiza su estado y genera su factura.');
+    expect(element.querySelector('.appointments-panel')).toBeNull();
+    expect(element.querySelector('.admin-menu-backdrop')).toBeNull();
+  });
+
   it('should search invoice appointments across their fields and include completed appointments', async () => {
     await TestBed.configureTestingModule({
       imports: [AdminComponent],

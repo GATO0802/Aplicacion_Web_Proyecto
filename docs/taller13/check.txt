@@ -1,0 +1,5 @@
+
+> proyecto-tatuajes-grupo-g@1.0.0 check
+> tsc --noEmit && tsc --noEmit -p modulo-react/tsconfig.app.json && ngc -p modulo_angular/tsconfig.app.json --noEmit && echo 0 errors and 0 warnings
+
+0 errors and 0 warnings
