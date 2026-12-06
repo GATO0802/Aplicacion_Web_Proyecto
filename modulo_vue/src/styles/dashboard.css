@@ -53,6 +53,45 @@
     border-radius: 8px;
 }
 
+.asistente-cita {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 22px;
+    padding: 16px;
+    border: 1px solid #3a3a43;
+    border-radius: 8px;
+    background: #121214;
+}
+
+.asistente-cita h3,
+.asistente-cita p {
+    margin: 0;
+}
+
+.asistente-cita h3 {
+    color: #fff;
+    font-size: 1rem;
+}
+
+.asistente-cita > p,
+.asistente-cita small {
+    color: #a8a8b3;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.asistente-cita a {
+    color: #ff7777;
+}
+
+.asistente-cita .boton-secundario {
+    background: #34343b;
+}
+
+.asistente-cita .boton-secundario:hover {
+    background: #45454f;
+}
+
 h2 {
     font-size: 1.25rem;
     margin-bottom: 20px;
@@ -146,6 +185,31 @@ button:disabled {
 .monto-abono {
     color: #fbbf24;
     margin-top: 5px;
+}
+
+.cupon-referencia {
+    padding: 10px 12px;
+    border: 1px solid #6b5220;
+    border-radius: 6px;
+    color: #fbbf24;
+    background: #211b10;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.consentimiento-contacto {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    color: #a8a8b3;
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.consentimiento-contacto input {
+    flex: 0 0 auto;
+    width: auto;
+    margin-top: 3px;
 }
 
 .contenedor-costo {

@@ -225,7 +225,15 @@ onMounted(async () => {
           </div>
           <button v-if="cita.status === 'pendiente'" class="cancel-button" type="button" :disabled="procesandoCita[cita.id]" @click="cancelarCita(cita)">Cancelar cita</button>
           <p v-if="erroresCita[cita.id]" class="error">{{ erroresCita[cita.id] }}</p>
-          <p v-if="cita.status === 'pendiente'" class="pending-note">La cita queda pendiente hasta que el admin revise el comprobante en Banco Pichincha y la confirme.</p>
+          <p v-if="cita.status === 'pendiente'" class="pending-note">
+            <template v-if="cita.payment_method === 'simulated'">
+              Abono de prueba de ${{ Number(cita.simulated_payment_amount ?? 0).toFixed(2) }} registrado
+              ({{ cita.simulated_payment_reference }}). No se realizó un cargo real; la cita espera la revisión del admin.
+            </template>
+            <template v-else>
+              La cita queda pendiente hasta que el admin revise el comprobante de transferencia y la confirme.
+            </template>
+          </p>
         </article>
       </section>
       <section class="panel"><div class="completed-heading"><h2>{{ esAdmin ? 'Citas completadas por clientes' : 'Historial realizado' }}</h2></div><p v-if="!(esAdmin ? completedFiltered : completed).length" class="empty">{{ esAdmin ? 'No hay citas completadas que coincidan con el filtro.' : 'Las sesiones completadas aparecerán aquí.' }}</p><article v-for="cita in esAdmin ? completedFiltered : completed" :key="cita.id" class="appointment"><div><strong>Estilo: {{ cita.style }}</strong><span>Fecha: {{ formatDate(cita.appointment_date) }}</span></div><span class="status completada">Completada</span><div class="details"><span v-if="esAdmin">Cliente: {{ cita.client_name }}</span><span>Artista: {{ cita.artist }}</span><span>Hora: {{ formatTime(cita.start_time) }}</span><span>Duración: {{ cita.duration_minutes }} min</span><span>Zona: {{ cita.body_area }}</span><span v-if="cita.size_cm">Tamaño: {{ cita.size_cm }} cm</span><span>Precio: ${{ cita.price.toFixed(2) }}</span><span v-if="cita.notes">Comentario: {{ cita.notes }}</span></div><button v-if="esAdmin" class="reprint-button" type="button" @click="reimprimirFactura(cita)">Reimprimir factura</button></article></section>

@@ -57,8 +57,7 @@ export class AdminComponent {
     account_holder: '',
     account_type: '',
     account_number: '',
-    account_id_number: '',
-    deposit_amount: null
+    account_id_number: ''
   });
   errorConfiguracionPago = signal('');
   mensajeConfiguracionPago = signal('');
@@ -265,8 +264,11 @@ export class AdminComponent {
   }
 
   async confirmarCita(cita: CitaTatuaje) {
-    if (!cita.paymentReceiptUrl) {
-      alert('No se puede confirmar: la cita no tiene comprobante adjunto.');
+    const hasSimulatedPayment = cita.paymentMethod === 'simulated'
+      && Boolean(cita.simulatedPaymentReference)
+      && Number(cita.simulatedPaymentAmount) > 0;
+    if (!cita.paymentReceiptUrl && !hasSimulatedPayment) {
+      alert('No se puede confirmar: la cita no tiene un comprobante o pago simulado para revisar.');
       return;
     }
     try {
@@ -296,8 +298,8 @@ export class AdminComponent {
   async guardarConfiguracionPago() {
     const settings = this.configuracionPago();
     if (!settings.account_holder.trim() || !settings.account_type.trim() || !settings.account_number.trim() ||
-      !settings.account_id_number.trim() || !settings.deposit_amount || settings.deposit_amount <= 0) {
-      this.errorConfiguracionPago.set('Completa titular, tipo y número de cuenta, identificación y monto del abono.');
+      !settings.account_id_number.trim()) {
+      this.errorConfiguracionPago.set('Completa titular, tipo y número de cuenta e identificación.');
       return;
     }
     this.errorConfiguracionPago.set('');

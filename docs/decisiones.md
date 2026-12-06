@@ -32,3 +32,11 @@
 - En Brave, observé: «Sin conexión. Mostrando una copia guardada el 27 nov 2026, 3:26 p. m.». Al desactivar Offline y recargar, el aviso desapareció.
 
 > Guardé las capturas de la prueba sin conexión y con conexión en `docs/taller13/capturas/reto_sin_red.png` y `docs/taller13/capturas/reto_con_red.png`.
+
+## Hito 3 · asistente de reserva y pago de prueba
+
+- El asistente se integra al formulario Vue de reservas, no se copia como una pantalla Svelte independiente. Puede recibir texto, audio y la foto de referencia; solo propone estilo, zona, tamaño y notas. La persona revisa la propuesta y decide cuándo cotizar y enviar la cita.
+- El asistente usa una función de Supabase con la clave Gemini guardada como secreto. El texto y los archivos no se escriben en la cita por el solo hecho de pedir una propuesta. La cotización visual existente sigue usando su función `analyze-tattoo`.
+- El módulo Lit de pago es independiente y se publica como sitio estático separado. El abono se calcula como el 25 % de la cotización provisional; el módulo no procesa dinero real. El admin debe revisar la solicitud antes de confirmar la cita, igual que con una transferencia.
+- Las cuentas bancarias se mantienen como alternativa de transferencia. La clave publicable de Supabase y la URL del widget no son secretos; las claves de IA nunca deben entrar en variables `VITE_*`.
+- La guía requiere completar pruebas con personas y aportar evidencia real de publicación, accesibilidad y analítica. Esas evidencias quedan pendientes hasta ejecutarlas; no se deben completar con resultados inventados.
