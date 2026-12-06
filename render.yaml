@@ -2,7 +2,7 @@ services:
   - type: web
     name: ink-iron-app
     runtime: static
-    buildCommand: "npm ci && npm ci --prefix modulo_angular && npx tsc && npx vite build && npm run build --prefix modulo-react && npm run build --prefix modulo_vue && cd modulo_angular && npx ng build"
+    buildCommand: "npm ci && npm ci --prefix modulo_angular && npm ci --prefix modulo-react && npx tsc && npx vite build && npm run build --prefix modulo-react && npm run build --prefix modulo_vue && cd modulo_angular && npx ng build"
     staticPublishPath: dist
     envVars:
       - key: VITE_SUPABASE_URL
