@@ -4,16 +4,20 @@ import { useRoute } from 'vue-router';
 import {
     AUTO_ASSIGN_ARTIST,
     analyzeTattooDesign,
+    assistTattooIntake,
     createAppointment,
     getActiveArtists,
     getArtistSchedule,
     getPaymentSettings,
     type Artist,
     type PaymentSettings,
-    type TattooAnalysis
+    type TattooAnalysis,
+    type TattooIntakeProposal
 } from '../services/clientPortal';
-import { estimateTattooPrice, isFullBackArea, isValidTattooSize, type TattooPriceEstimate } from '../services/tattooQuote';
+import { calculateDepositBreakdown, estimateTattooPrice, isFullBackArea, isValidTattooSize, type TattooPriceEstimate } from '../services/tattooQuote';
 import { getCatalogDesigns, type CatalogDesign } from '../../../lib/tattoo-catalog';
+import PaymentWidget from '../components/PaymentWidget.vue';
+import { consumeReferralCoupon, receiveReferralCoupon, type ReferralCoupon } from '../services/referralCoupon';
 
 const route = useRoute();
 const esAdmin = computed(() => localStorage.getItem('user_role') === 'admin');
@@ -43,6 +47,19 @@ const nombreComprobante = ref('');
 const datosPago = ref<PaymentSettings | null>(null);
 const errorDatosPago = ref('');
 const cargandoDatosPago = ref(false);
+const paymentMethod = ref<'transfer' | 'simulated'>('transfer');
+const simulatedPayment = ref<{ amount: number; coupon: string | null; reference: string } | null>(null);
+const simulatedPaymentMessage = ref('');
+const referralCoupon = ref<ReferralCoupon | null>(esAdmin.value ? null : receiveReferralCoupon());
+const feedbackContactConsent = ref(false);
+const assistantText = ref('');
+const assistantAudio = ref<Blob | null>(null);
+const assistantRecording = ref(false);
+const assistantLoading = ref(false);
+const assistantMessage = ref('');
+const paymentOrder = ref(crypto.randomUUID());
+let assistantRecorder: MediaRecorder | null = null;
+let assistantAudioStream: MediaStream | null = null;
 
 // Campos del formulario de agendamiento lateral
 const agendaCliente = ref<string>('');
@@ -81,6 +98,7 @@ interface AppointmentDraft {
     agendaObservaciones: string;
     agendaEstado: 'pendiente' | 'confirmada' | 'completada' | 'cancelada';
     agendaPrecioManual: number;
+    feedbackContactConsent?: boolean;
 }
 
 const usuarioBorrador = localStorage.getItem('user_email')?.toLowerCase() || 'anonimo';
@@ -125,6 +143,10 @@ function readAppointmentDraft(): AppointmentDraft | null {
     }
 
     const value = draft as AppointmentDraft;
+    if ('feedbackContactConsent' in value && typeof value.feedbackContactConsent !== 'boolean') {
+        sessionStorage.removeItem(BORRADOR_CITA_KEY);
+        return null;
+    }
     const textFields: Array<keyof AppointmentDraft> = [
         'cliente', 'artista', 'estilo', 'fecha', 'zonaCuerpo', 'notas',
         'disenoCatalogoId', 'agendaCliente', 'agendaFecha', 'agendaArtista',
@@ -163,13 +185,15 @@ if (borradorGuardado) {
     agendaObservaciones.value = borradorGuardado.agendaObservaciones;
     agendaEstado.value = borradorGuardado.agendaEstado;
     agendaPrecioManual.value = borradorGuardado.agendaPrecioManual;
+    feedbackContactConsent.value = borradorGuardado.feedbackContactConsent ?? false;
 }
 
 watch(
     [
         cliente, artista, estilo, fecha, tamanoCm, zonaCuerpo, notas, disenoCatalogoId,
         agendaCliente, agendaFecha, agendaArtista, agendaHora, agendaEstilo,
-        agendaZonaCuerpo, agendaObservaciones, agendaEstado, agendaPrecioManual
+        agendaZonaCuerpo, agendaObservaciones, agendaEstado, agendaPrecioManual,
+        feedbackContactConsent
     ],
     () => {
         const draft: AppointmentDraft = {
@@ -189,7 +213,8 @@ watch(
             agendaZonaCuerpo: agendaZonaCuerpo.value,
             agendaObservaciones: agendaObservaciones.value,
             agendaEstado: agendaEstado.value,
-            agendaPrecioManual: agendaPrecioManual.value
+            agendaPrecioManual: agendaPrecioManual.value,
+            feedbackContactConsent: feedbackContactConsent.value
         };
         sessionStorage.setItem(BORRADOR_CITA_KEY, JSON.stringify(draft));
     },
@@ -221,6 +246,10 @@ function seleccionarImagen(event: Event): void {
     errorImagen.value = '';
     avisoCotizacion.value = '';
     errorCotizacion.value = '';
+    limpiarComprobante();
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+    paymentOrder.value = crypto.randomUUID();
     imagenDiseno.value = file;
     disenoCatalogoId.value = '';
 
@@ -251,6 +280,10 @@ function seleccionarDisenoCatalogo(): void {
     errorImagen.value = '';
     avisoCotizacion.value = '';
     errorCotizacion.value = '';
+    limpiarComprobante();
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+    paymentOrder.value = crypto.randomUUID();
     imagenDiseno.value = null;
     if (imagenPreviewUrl.value) URL.revokeObjectURL(imagenPreviewUrl.value);
     imagenPreviewUrl.value = '';
@@ -282,8 +315,17 @@ function seleccionarComprobante(event: Event): void {
     errorCotizacion.value = '';
 }
 
+function limpiarComprobante(): void {
+    imagenComprobante.value = null;
+    nombreComprobante.value = '';
+    const input = document.querySelector<HTMLInputElement>('#comprobante-abono');
+    if (input) input.value = '';
+}
+
 onUnmounted(() => {
     if (imagenPreviewUrl.value) URL.revokeObjectURL(imagenPreviewUrl.value);
+    if (assistantRecorder?.state === 'recording') assistantRecorder.stop();
+    assistantAudioStream?.getTracks().forEach(track => track.stop());
 });
 
 watch([tamanoCm, zonaCuerpo, estilo, disenoCatalogoId], () => {
@@ -291,7 +333,126 @@ watch([tamanoCm, zonaCuerpo, estilo, disenoCatalogoId], () => {
     rangoCotizado.value = null;
     analisisImagen.value = null;
     avisoCotizacion.value = '';
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+    paymentOrder.value = crypto.randomUUID();
+    limpiarComprobante();
 });
+
+watch(paymentMethod, () => {
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+    if (paymentMethod.value === 'simulated') {
+        limpiarComprobante();
+    }
+});
+
+async function proponerDatosCita(): Promise<void> {
+    if (assistantLoading.value) return;
+    assistantLoading.value = true;
+    assistantMessage.value = 'La IA está preparando una propuesta; revisa los campos antes de continuar.';
+    try {
+        const proposal: TattooIntakeProposal = await assistTattooIntake(
+            assistantText.value,
+            imagenDiseno.value,
+            assistantAudio.value
+        );
+        const filled: string[] = [];
+        if (proposal.clientName) {
+            cliente.value = proposal.clientName;
+            agendaCliente.value = proposal.clientName;
+            filled.push('nombre');
+        }
+        if (proposal.style) {
+            estilo.value = proposal.style;
+            filled.push('estilo');
+        }
+        if (proposal.bodyArea) {
+            zonaCuerpo.value = proposal.bodyArea;
+            filled.push('zona del cuerpo');
+        }
+        const proposedSize = proposal.sizeCm.trim() ? Number(proposal.sizeCm) : Number.NaN;
+        if (Number.isInteger(proposedSize) && isValidTattooSize(proposedSize, proposal.bodyArea || zonaCuerpo.value)) {
+            tamanoCm.value = proposedSize;
+            filled.push('tamaño');
+        }
+        if (proposal.notes) {
+            if (!notas.value.includes(proposal.notes)) {
+                notas.value = [notas.value.trim(), proposal.notes].filter(Boolean).join('\n');
+                filled.push('notas');
+            }
+        }
+        if (!filled.length) {
+            assistantMessage.value = 'No se encontró información suficiente para llenar los campos. Complétalos manualmente.';
+        } else {
+            assistantMessage.value = `Propuesta aplicada en: ${filled.join(', ')}. Revísala y corrígela si hace falta; no se envió ninguna cita.`;
+        }
+        assistantText.value = '';
+        assistantAudio.value = null;
+    } catch (error) {
+        console.error('No se pudo proponer los datos de la cita:', error);
+        assistantMessage.value = error instanceof Error
+            ? error.message
+            : 'No se pudo usar el asistente. Completa el formulario manualmente.';
+    } finally {
+        assistantLoading.value = false;
+    }
+}
+
+async function toggleAssistantRecording(): Promise<void> {
+    if (assistantRecorder) {
+        assistantRecorder.stop();
+        return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+        assistantMessage.value = 'Este navegador no permite grabar audio. Puedes escribir la descripción o adjuntar una foto.';
+        return;
+    }
+    try {
+        assistantAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const chunks: Blob[] = [];
+        assistantRecorder = new MediaRecorder(assistantAudioStream);
+        assistantRecorder.ondataavailable = event => {
+            if (event.data.size) chunks.push(event.data);
+        };
+        assistantRecorder.onstop = () => {
+            const audio = new Blob(chunks, { type: assistantRecorder?.mimeType || 'audio/webm' });
+            assistantAudioStream?.getTracks().forEach(track => track.stop());
+            assistantAudioStream = null;
+            assistantRecorder = null;
+            assistantRecording.value = false;
+            if (audio.size > 5 * 1024 * 1024) {
+                assistantAudio.value = null;
+                assistantMessage.value = 'El audio supera 5 MB. Graba uno más corto.';
+                return;
+            }
+            assistantAudio.value = audio;
+            assistantMessage.value = 'Audio listo. Pulsa “Proponer con IA” para revisar los datos sugeridos.';
+        };
+        assistantRecorder.start();
+        assistantRecording.value = true;
+        assistantMessage.value = 'Grabando... pulsa “Detener grabación” al terminar.';
+    } catch (error) {
+        console.error('No se pudo iniciar la grabación:', error);
+        assistantAudioStream?.getTracks().forEach(track => track.stop());
+        assistantAudioStream = null;
+        assistantMessage.value = 'No se pudo acceder al micrófono. Escribe la descripción o adjunta una foto.';
+    }
+}
+
+function registrarPagoSimulado(payment: { pedido: string; monto: number; cupon: string | null; referencia: string }): void {
+    if (
+        payment.pedido !== paymentOrder.value
+        || payment.monto !== montoAbono.value
+        || payment.cupon !== (referralCoupon.value?.code ?? null)
+    ) {
+        simulatedPayment.value = null;
+        simulatedPaymentMessage.value = 'El pago no coincide con la cotización actual. Vuelve a simularlo.';
+        return;
+    }
+    simulatedPayment.value = { amount: payment.monto, coupon: payment.cupon, reference: payment.referencia };
+    simulatedPaymentMessage.value = 'Pago de prueba listo. La cita quedará pendiente hasta la revisión del admin.';
+}
 
 const resumenCotizacion = computed(() => [
     cliente.value ? `Cliente: ${cliente.value}` : 'Cliente sin definir',
@@ -307,6 +468,11 @@ const agendaPrecioAutomatico = computed(() => {
 });
 
 const agendaPrecio = computed(() => esAdmin.value ? agendaPrecioManual.value : agendaPrecioAutomatico.value);
+const detalleAbono = computed(() => calculateDepositBreakdown(
+    agendaPrecioAutomatico.value,
+    referralCoupon.value?.code ?? null
+));
+const montoAbono = computed(() => detalleAbono.value.total);
 
 const duracionEstimada = computed(() => {
     if (tamanoCm.value === 0 && isFullBackArea(zonaCuerpo.value)) return 180;
@@ -437,6 +603,10 @@ const mostrarCotizacion = async (): Promise<void> => {
     errorImagen.value = '';
     avisoCotizacion.value = '';
     errorCotizacion.value = '';
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+    paymentOrder.value = crypto.randomUUID();
+    limpiarComprobante();
     precioSimulado.value = null;
     rangoCotizado.value = null;
     try {
@@ -504,18 +674,26 @@ const agendarCita = async (): Promise<void> => {
         alert('Primero presiona "Simular Cita" para generar el precio automático.');
         return;
     }
-    if (!esAdmin.value && !imagenComprobante.value) {
+    if (!esAdmin.value && paymentMethod.value === 'transfer' && !imagenComprobante.value) {
         errorCotizacion.value = 'Adjunta el comprobante del abono antes de enviar la solicitud.';
         return;
     }
+    if (!esAdmin.value && paymentMethod.value === 'simulated' && (
+        !simulatedPayment.value
+        || simulatedPayment.value.amount !== montoAbono.value
+        || simulatedPayment.value.coupon !== (referralCoupon.value?.code ?? null)
+        || !simulatedPayment.value.reference
+    )) {
+        simulatedPaymentMessage.value = 'Completa el pago de prueba del abono mostrado antes de enviar la cita.';
+        return;
+    }
     const configuracionPago = datosPago.value;
-    if (!esAdmin.value && (!configuracionPago
+    if (!esAdmin.value && paymentMethod.value === 'transfer' && (!configuracionPago
         || !configuracionPago.account_holder.trim()
         || !configuracionPago.account_type.trim()
         || !configuracionPago.account_number.trim()
-        || !configuracionPago.account_id_number.trim()
-        || !configuracionPago.deposit_amount)) {
-        errorCotizacion.value = 'El admin todavía no configuró todos los datos de la cuenta y el monto del abono.';
+        || !configuracionPago.account_id_number.trim())) {
+        errorCotizacion.value = 'El admin todavía no configuró todos los datos de la cuenta para transferencias.';
         return;
     }
     if (!esAdmin.value && !imagenDiseno.value && !disenoCatalogoSeleccionado.value) {
@@ -542,12 +720,26 @@ const agendarCita = async (): Promise<void> => {
             ai_analysis: analisisImagen.value,
             original_price: null,
             discount_code_id: null,
+            payment_method: esAdmin.value ? 'transfer' : paymentMethod.value,
+            simulated_payment_amount: !esAdmin.value && paymentMethod.value === 'simulated' ? montoAbono.value : null,
+            simulated_payment_reference: !esAdmin.value && paymentMethod.value === 'simulated'
+                ? simulatedPayment.value?.reference ?? null
+                : null,
+            deposit_amount_due: !esAdmin.value ? montoAbono.value : null,
+            deposit_discount_code: !esAdmin.value ? referralCoupon.value?.code ?? null : null,
+            referral_source: !esAdmin.value ? referralCoupon.value?.source ?? null : null,
+            feedback_contact_consent: !esAdmin.value && feedbackContactConsent.value,
             status: esAdmin.value ? agendaEstado.value : 'pendiente'
         }, imagenDiseno.value, imagenComprobante.value);
 
+        const appliedWelcomeCoupon = !esAdmin.value && referralCoupon.value !== null;
+        if (!esAdmin.value && referralCoupon.value) {
+            consumeReferralCoupon();
+            referralCoupon.value = null;
+        }
         alert(esAdmin.value
             ? 'Cita agendada correctamente.'
-            : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. Quedará pendiente hasta que se verifique el abono y el artista confirme el precio final.`);
+            : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. El abono equivale al 25 % de la cotización${appliedWelcomeCoupon ? ' con descuento de bienvenida' : ''} y la cita quedará pendiente de revisión administrativa.`);
         agendaCliente.value = '';
         agendaFecha.value = new Date().toISOString().split('T')[0];
         agendaArtista.value = esAdmin.value ? '' : AUTO_ASSIGN_ARTIST;
@@ -570,6 +762,11 @@ const agendarCita = async (): Promise<void> => {
         avisoCotizacion.value = '';
         agendaEstado.value = 'pendiente';
         agendaPrecioManual.value = 0;
+        feedbackContactConsent.value = false;
+        paymentMethod.value = 'transfer';
+        simulatedPayment.value = null;
+        simulatedPaymentMessage.value = '';
+        paymentOrder.value = crypto.randomUUID();
         sessionStorage.removeItem(BORRADOR_CITA_KEY);
     } catch (error) {
         errorCotizacion.value = error instanceof Error ? error.message : 'No se pudo guardar la cita.';
@@ -582,6 +779,24 @@ const agendarCita = async (): Promise<void> => {
         <div v-if="!esAdmin" class="grid-contenido">
             <section class="panel-formulario">
                 <h2>Simulador de Cotización</h2>
+                <section class="asistente-cita" aria-labelledby="titulo-asistente-cita">
+                    <h3 id="titulo-asistente-cita">Asistente para describir tu tatuaje</h3>
+                    <p>Cuéntanos tu idea por texto, adjunta la referencia de diseño de abajo o graba un audio. La IA propone nombre (si lo indicas), estilo, zona, tamaño y notas; revisa todo antes de cotizar.</p>
+                    <label for="descripcion-asistente">Describe tu idea</label>
+                    <textarea id="descripcion-asistente" v-model="assistantText" rows="3" maxlength="2000" placeholder="Ej.: quiero una rosa en líneas finas en el antebrazo, de unos 8 cm"></textarea>
+                    <button type="button" class="boton-secundario" :disabled="assistantLoading" @click="toggleAssistantRecording">
+                        {{ assistantRecording ? 'Detener grabación' : 'Grabar audio' }}
+                    </button>
+                    <small v-if="assistantAudio" class="nota-cotizacion">Audio listo para analizar.</small>
+                    <button type="button" :disabled="assistantLoading || assistantRecording" @click="proponerDatosCita">
+                        {{ assistantLoading ? 'Preparando propuesta...' : 'Proponer datos con IA' }}
+                    </button>
+                    <p class="nota-cotizacion" role="status">{{ assistantMessage }}</p>
+                    <small class="nota-cotizacion">
+                        Al usar el asistente, el texto, audio y la foto cargada se envían a Google Gemini. La propuesta no se guarda ni envía como cita hasta que la revises.
+                        <router-link to="/privacidad">Aviso de privacidad</router-link>.
+                    </small>
+                </section>
                 <form @submit.prevent="mostrarCotizacion">
                     <div class="campo">
                         <label>Cliente *</label>
@@ -743,26 +958,51 @@ const agendarCita = async (): Promise<void> => {
                         <small class="nota-cotizacion">Tamaño: {{ tamanoCm }} cm · Zona: {{ zonaCuerpo }} · Diseño: {{ disenoCatalogoSeleccionado?.id || (imagenDiseno ? imagenDiseno.name : 'Sin referencia') }}</small>
                     </div>
                     <div class="campo datos-abono">
-                        <label>Abono para reservar (transferencia Banco Pichincha)</label>
-                        <p v-if="cargandoDatosPago" class="nota-cotizacion">Cargando datos de pago...</p>
-                        <p v-else-if="errorDatosPago" class="nota-cotizacion error-imagen">{{ errorDatosPago }}</p>
-                        <template v-else-if="datosPago">
-                            <small class="nota-cotizacion">Titular: {{ datosPago.account_holder || 'Pendiente de configurar' }}</small>
-                            <small class="nota-cotizacion">Banco: {{ datosPago.bank_name }} · Tipo: {{ datosPago.account_type || 'Pendiente de configurar' }}</small>
-                            <small class="nota-cotizacion">Cuenta: {{ datosPago.account_number || 'Pendiente de configurar' }}</small>
-                            <small v-if="datosPago.account_id_number" class="nota-cotizacion">Identificación: {{ datosPago.account_id_number }}</small>
-                            <strong class="monto-abono">
-                                Abono solicitado:
-                                {{ datosPago.deposit_amount && datosPago.deposit_amount > 0
-                                    ? `$${Number(datosPago.deposit_amount).toFixed(2)}`
-                                    : 'Pendiente de configuración' }}
-                            </strong>
+                        <label for="metodo-abono">Método para pagar el abono</label>
+                        <select id="metodo-abono" v-model="paymentMethod">
+                            <option value="transfer">Transferencia bancaria</option>
+                            <option value="simulated">Pago de prueba (simulado)</option>
+                        </select>
+                        <strong class="monto-abono">
+                            Abono solicitado:
+                            {{ rangoCotizado ? `$${montoAbono.toFixed(2)}` : 'Genera la cotización primero' }}
+                        </strong>
+                        <small class="nota-cotizacion">Se calcula automáticamente como el 25 % de la cotización provisional. El precio final lo confirma el artista.</small>
+                        <div v-if="referralCoupon && rangoCotizado" class="cupon-referencia">
+                            Llegaste desde <strong>{{ referralCoupon.source }}</strong>:
+                            cupón <strong>{{ referralCoupon.code }}</strong> aplicado, 10 % menos en este abono.
+                            Antes: ${{ detalleAbono.subtotal.toFixed(2) }} · Descuento: ${{ detalleAbono.discount.toFixed(2) }}.
+                        </div>
+                        <template v-if="paymentMethod === 'transfer'">
+                            <p v-if="cargandoDatosPago" class="nota-cotizacion">Cargando datos de transferencia...</p>
+                            <p v-else-if="errorDatosPago" class="nota-cotizacion error-imagen">{{ errorDatosPago }}</p>
+                            <template v-else-if="datosPago">
+                                <small class="nota-cotizacion">Titular: {{ datosPago.account_holder || 'Pendiente de configurar' }}</small>
+                                <small class="nota-cotizacion">Banco: {{ datosPago.bank_name }} · Tipo: {{ datosPago.account_type || 'Pendiente de configurar' }}</small>
+                                <small class="nota-cotizacion">Cuenta: {{ datosPago.account_number || 'Pendiente de configurar' }}</small>
+                                <small v-if="datosPago.account_id_number" class="nota-cotizacion">Identificación: {{ datosPago.account_id_number }}</small>
+                            </template>
+                            <label for="comprobante-abono">Comprobante de transferencia *</label>
+                            <input id="comprobante-abono" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="seleccionarComprobante" />
+                            <small class="nota-cotizacion">JPG, PNG, WebP o PDF · Máximo 5 MB. El admin revisará la transferencia antes de confirmar.</small>
+                            <small v-if="nombreComprobante" class="nota-cotizacion">Archivo: {{ nombreComprobante }}</small>
                         </template>
-                        <label for="comprobante-abono">Comprobante de transferencia *</label>
-                        <input id="comprobante-abono" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" @change="seleccionarComprobante" />
-                        <small class="nota-cotizacion">JPG, PNG, WebP o PDF · Máximo 5 MB. El admin revisará la transferencia y confirmará la cita.</small>
-                        <small v-if="nombreComprobante" class="nota-cotizacion">Archivo: {{ nombreComprobante }}</small>
+                        <template v-else>
+                            <PaymentWidget
+                                v-if="rangoCotizado && montoAbono > 0"
+                                :amount="detalleAbono.subtotal"
+                                :order="paymentOrder"
+                                :coupon="referralCoupon?.code ?? null"
+                                @completed="registrarPagoSimulado"
+                            />
+                            <small v-else class="nota-cotizacion">Genera la cotización para habilitar el pago de prueba.</small>
+                            <p v-if="simulatedPaymentMessage" class="nota-cotizacion" role="status">{{ simulatedPaymentMessage }}</p>
+                        </template>
                     </div>
+                    <label class="consentimiento-contacto">
+                        <input v-model="feedbackContactConsent" type="checkbox" />
+                        Acepto que el estudio me contacte una sola vez por correo para pedir comentarios sobre este proceso. Es opcional.
+                    </label>
                     <p v-if="errorCotizacion" class="nota-cotizacion error-imagen">{{ errorCotizacion }}</p>
                     <button type="submit">Guardar Cita</button>
                 </form>

@@ -28,6 +28,11 @@ const routes: Array<RouteRecordRaw> = [
         path: '/historial',
         name: 'Historial',
         component: (): Promise<any> => import('../views/HistorialView.vue')
+    },
+    {
+        path: '/privacidad',
+        name: 'Privacidad',
+        component: (): Promise<any> => import('../views/PrivacidadView.vue')
     }
 ];
 

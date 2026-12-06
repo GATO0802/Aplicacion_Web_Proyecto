@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$ports = @(5173, 5174, 5176, 4200)
+$ports = @(5173, 5174, 5176, 5177, 4200)
 
 foreach ($port in $ports) {
     $listeners = @(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue)

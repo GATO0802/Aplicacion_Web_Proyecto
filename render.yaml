@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: ink-iron-app
+    runtime: static
+    buildCommand: "npm ci && npm ci --prefix modulo_angular && npx tsc && npx vite build && npm run build --prefix modulo-react && npm run build --prefix modulo_vue && cd modulo_angular && npx ng build"
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_SUPABASE_URL
+        sync: false
+      - key: VITE_SUPABASE_ANON_KEY
+        sync: false
+      - key: VITE_PAYMENT_WIDGET_URL
+        sync: false
+      - key: NODE_VERSION
+        value: 22.23.4
+      - key: NG_BUILD_MAX_WORKERS
+        value: "1"
+
+  - type: web
+    name: ink-iron-payment-widget
+    runtime: static
+    buildCommand: "npm ci --prefix modulo-pago && npm run build --prefix modulo-pago"
+    staticPublishPath: modulo-pago/dist
+    headers:
+      - path: /*
+        name: Access-Control-Allow-Origin
+        value: "*"
+    envVars:
+      - key: NODE_VERSION
+        value: 22.23.4

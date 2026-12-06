@@ -31,7 +31,6 @@ export interface ConfiguracionPago {
   account_type: string;
   account_number: string;
   account_id_number: string;
-  deposit_amount: number | null;
 }
 
 @Injectable({
@@ -347,6 +346,10 @@ export class CitasService {
       size_cm: number | null; tattoo_reference_path: string | null; catalog_design_id: string | null;
       catalog_image_url: string | null; payment_receipt_path: string | null; ai_analysis: CitaTatuaje['aiAnalysis'];
       original_price: number | null; payment_verified_at: string | null; user_id: string;
+      payment_method: 'transfer' | 'simulated'; simulated_payment_amount: number | null;
+      simulated_payment_reference: string | null;
+      deposit_amount_due: number | null; deposit_discount_code: string | null;
+      referral_source: string | null; feedback_contact_consent: boolean;
     }>;
     const citas = await Promise.all(data.map(async (cita) => ({
       id: cita.id,
@@ -363,6 +366,13 @@ export class CitasService {
       catalogDesignId: cita.catalog_design_id,
       catalogImageUrl: cita.catalog_image_url,
       paymentReceiptUrl: await this.getPrivateFileUrl(cita.payment_receipt_path),
+      paymentMethod: cita.payment_method,
+      simulatedPaymentAmount: cita.simulated_payment_amount,
+      simulatedPaymentReference: cita.simulated_payment_reference,
+      depositAmountDue: cita.deposit_amount_due,
+      depositDiscountCode: cita.deposit_discount_code,
+      referralSource: cita.referral_source,
+      feedbackContactConsent: cita.feedback_contact_consent,
       aiAnalysis: cita.ai_analysis,
       originalPrice: cita.original_price,
       paymentVerifiedAt: cita.payment_verified_at,
@@ -462,7 +472,7 @@ export class CitasService {
   async getConfiguracionPago(): Promise<ConfiguracionPago> {
     const config = this.getRemoteConfig();
     if (!config) throw new Error('No se encontró la configuración de Supabase.');
-    const response = await fetch(`${config.url}/rest/v1/studio_payment_settings?id=eq.true&select=bank_name,account_holder,account_type,account_number,account_id_number,deposit_amount`, {
+    const response = await fetch(`${config.url}/rest/v1/studio_payment_settings?id=eq.true&select=bank_name,account_holder,account_type,account_number,account_id_number`, {
       headers: { apikey: config.key, Authorization: `Bearer ${config.token}` }
     });
     if (!response.ok) throw await this.getResponseError(response, 'No se pudo cargar la configuración de abonos.');

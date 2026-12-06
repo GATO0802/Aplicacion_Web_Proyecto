@@ -43,7 +43,9 @@ function getLegacyCatalog(): CatalogDesign[] {
         artist: item.artista as string,
         style: item.estilo as string,
         image_url: item.imagen as string,
-        stage: 'proximo' as const
+        stage: 'proximo' as const,
+        price: null,
+        price_note: null
       }));
   } catch {
     return [];
@@ -90,6 +92,12 @@ function CatalogCard({ item, onPreviewImage }: { item: CatalogDesign; onPreviewI
         <h3 style={{ margin: '0 0 8px', fontSize: '18px' }}>{item.name}</h3>
         <p style={{ margin: '0 0 4px' }}><strong>Artista:</strong> {item.artist}</p>
         <p style={{ margin: '0 0 8px' }}><strong>Estilo:</strong> {item.style}</p>
+        {item.price !== null && (
+          <p style={{ margin: '0 0 4px', color: '#fbbf24' }}>
+            <strong>Precio referencial:</strong> ${item.price}
+          </p>
+        )}
+        {item.price_note && <small style={{ display: 'block', marginBottom: '8px' }}>{item.price_note}</small>}
         <p style={{ margin: '0 0 8px', color: '#fbbf24' }}><strong>ID:</strong> {item.id}</p>
         <span style={{ display: 'inline-block', fontSize: '12px', padding: '4px 8px', borderRadius: '999px', background: item.stage === 'hecho' ? '#154734' : '#4a3415', color: '#fff' }}>
           {item.stage === 'hecho' ? 'Trabajo realizado' : 'Proximo tatuaje'}
@@ -153,12 +161,16 @@ function PanelCatalogo() {
   const [nombreNuevo, setNombreNuevo] = useState('');
   const [artistaNuevo, setArtistaNuevo] = useState('');
   const [estiloNuevo, setEstiloNuevo] = useState('');
+  const [precioNuevo, setPrecioNuevo] = useState('');
+  const [notaPrecioNueva, setNotaPrecioNueva] = useState('');
   const [archivoNuevo, setArchivoNuevo] = useState<File | null>(null);
 
   const [editandoId, setEditandoId] = useState<string | null>(null);
   const [nombreEditado, setNombreEditado] = useState('');
   const [artistaEditado, setArtistaEditado] = useState('');
   const [estiloEditado, setEstiloEditado] = useState('');
+  const [precioEditado, setPrecioEditado] = useState('');
+  const [notaPrecioEditada, setNotaPrecioEditada] = useState('');
 
   const isAdmin = (localStorage.getItem('user_role') || '').toLowerCase() === 'admin';
 
@@ -244,19 +256,28 @@ function PanelCatalogo() {
       alert('Completa nombre, artista y estilo.');
       return;
     }
+    const price = precioNuevo.trim() ? Number(precioNuevo) : null;
+    if (price !== null && (!Number.isFinite(price) || price < 0)) {
+      alert('Ingresa un precio referencial válido o deja el campo vacío.');
+      return;
+    }
 
     try {
       const nuevo = await addCatalogDesign(archivoNuevo, {
         name: capitalizarPrimeraLetra(nombreNuevo),
         artist: capitalizarPrimeraLetra(artistaNuevo),
         style: capitalizarPrimeraLetra(estiloNuevo),
-        stage: 'proximo'
+        stage: 'proximo',
+        price,
+        price_note: notaPrecioNueva.trim() || null
       });
 
       setDisenos((prev) => [nuevo, ...prev]);
       setNombreNuevo('');
       setArtistaNuevo('');
       setEstiloNuevo('');
+      setPrecioNuevo('');
+      setNotaPrecioNueva('');
       setArchivoNuevo(null);
       alert('Imagen subida al catalogo de proximos tatuajes.');
     } catch (error) {
@@ -280,6 +301,8 @@ function PanelCatalogo() {
     setNombreEditado(item.name);
     setArtistaEditado(item.artist);
     setEstiloEditado(item.style);
+    setPrecioEditado(item.price === null ? '' : String(item.price));
+    setNotaPrecioEditada(item.price_note ?? '');
   };
 
   const cancelarEdicion = () => {
@@ -287,6 +310,8 @@ function PanelCatalogo() {
     setNombreEditado('');
     setArtistaEditado('');
     setEstiloEditado('');
+    setPrecioEditado('');
+    setNotaPrecioEditada('');
   };
 
   const guardarEdicion = async () => {
@@ -295,12 +320,19 @@ function PanelCatalogo() {
       alert('Completa nombre, artista y estilo para guardar cambios.');
       return;
     }
+    const price = precioEditado.trim() ? Number(precioEditado) : null;
+    if (price !== null && (!Number.isFinite(price) || price < 0)) {
+      alert('Ingresa un precio referencial válido o deja el campo vacío.');
+      return;
+    }
 
     try {
       const changes = {
         name: capitalizarPrimeraLetra(nombreEditado),
         artist: capitalizarPrimeraLetra(artistaEditado),
-        style: capitalizarPrimeraLetra(estiloEditado)
+        style: capitalizarPrimeraLetra(estiloEditado),
+        price,
+        price_note: notaPrecioEditada.trim() || null
       };
       await updateCatalogDesign(editandoId, changes);
       setDisenos((prev) => prev.map((item) => item.id === editandoId ? { ...item, ...changes } : item));
@@ -365,6 +397,8 @@ function PanelCatalogo() {
             <input type="text" value={nombreEditado} onChange={(e) => setNombreEditado(e.target.value)} placeholder="Nombre del tatuaje" style={{ padding: '9px' }} />
             <input type="text" value={artistaEditado} onChange={(e) => setArtistaEditado(e.target.value)} placeholder="Nombre del artista" style={{ padding: '9px' }} />
             <input type="text" value={estiloEditado} onChange={(e) => setEstiloEditado(e.target.value)} placeholder="Estilo" style={{ padding: '9px' }} />
+            <input type="number" min="0" step="0.01" value={precioEditado} onChange={(e) => setPrecioEditado(e.target.value)} placeholder="Precio referencial (USD)" style={{ padding: '9px' }} />
+            <input type="text" value={notaPrecioEditada} onChange={(e) => setNotaPrecioEditada(e.target.value)} placeholder="Nota del precio (opcional)" style={{ padding: '9px' }} />
             <button type="button" onClick={guardarEdicion} style={{ padding: '10px', cursor: 'pointer', background: '#2d6cdf', color: '#fff', border: 'none' }}>
               Guardar cambios
             </button>
@@ -380,8 +414,10 @@ function PanelCatalogo() {
           <h3 style={{ margin: '0 0 12px' }}>Panel Admin: subir proximo tatuaje</h3>
           <form onSubmit={subirProximoTatuaje} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
             <input type="text" value={nombreNuevo} onChange={(e) => setNombreNuevo(e.target.value)} placeholder="Nombre del tatuaje" required style={{ padding: '9px' }} />
-            <input type="text" value={artistaNuevo} onChange={(e) => setArtistaNuevo(e.target.value)} placeholder="Nombre del artista" required style={{ padding: '9px' }} />
+            <input type="text" value={artistaNuevo} onChange={(e) => setArtistaNuevo(e.target.value)} placeholder="Artista (o Equipo INK & IRON)" required style={{ padding: '9px' }} />
             <input type="text" value={estiloNuevo} onChange={(e) => setEstiloNuevo(e.target.value)} placeholder="Estilo" required style={{ padding: '9px' }} />
+            <input type="number" min="0" step="0.01" value={precioNuevo} onChange={(e) => setPrecioNuevo(e.target.value)} placeholder="Precio referencial (USD)" style={{ padding: '9px' }} />
+            <input type="text" value={notaPrecioNueva} onChange={(e) => setNotaPrecioNueva(e.target.value)} placeholder="Nota del precio (opcional)" style={{ padding: '9px' }} />
             <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setArchivoNuevo(e.target.files?.[0] ?? null)} required style={{ padding: '9px' }} />
             <button type="submit" style={{ gridColumn: '1 / -1', padding: '10px', cursor: 'pointer', background: '#28a745', color: '#fff', border: 'none' }}>
               Subir imagen al catalogo

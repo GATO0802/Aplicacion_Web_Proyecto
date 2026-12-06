@@ -7,12 +7,14 @@ export interface CatalogDesign {
   style: string;
   image_url: string;
   stage: 'hecho' | 'proximo';
+  price: number | null;
+  price_note: string | null;
 }
 
 export async function getCatalogDesigns(): Promise<CatalogDesign[]> {
   const { data, error } = await getAuthenticatedSupabaseClient()
     .from('catalog_designs')
-    .select('id, name, artist, style, image_url, stage')
+    .select('id, name, artist, style, image_url, stage, price, price_note')
     .order('created_at', { ascending: false });
   if (error) throw error;
   return (data ?? []) as CatalogDesign[];
@@ -20,7 +22,8 @@ export async function getCatalogDesigns(): Promise<CatalogDesign[]> {
 
 export async function addCatalogDesign(
   file: File,
-  design: Pick<CatalogDesign, 'name' | 'artist' | 'style' | 'stage'>,
+  design: Pick<CatalogDesign, 'name' | 'artist' | 'style' | 'stage'>
+    & Partial<Pick<CatalogDesign, 'price' | 'price_note'>>,
   existingId?: string
 ): Promise<CatalogDesign> {
   if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
@@ -36,7 +39,13 @@ export async function addCatalogDesign(
   if (uploadError) throw uploadError;
 
   const imageUrl = client.storage.from('tattoo-catalog').getPublicUrl(path).data.publicUrl;
-  const item: CatalogDesign = { id, ...design, image_url: imageUrl };
+  const item: CatalogDesign = {
+    id,
+    ...design,
+    image_url: imageUrl,
+    price: design.price ?? null,
+    price_note: design.price_note ?? null
+  };
   const { error: insertError } = await client.from('catalog_designs').insert(item);
   if (insertError) {
     const { error: cleanupError } = await client.storage.from('tattoo-catalog').remove([path]);
@@ -52,6 +61,7 @@ export async function addCatalogDesign(
 export async function updateCatalogDesign(
   id: string,
   changes: Pick<CatalogDesign, 'name' | 'artist' | 'style'>
+    & Partial<Pick<CatalogDesign, 'price' | 'price_note'>>
 ): Promise<void> {
   const { error } = await getAuthenticatedSupabaseClient()
     .from('catalog_designs')

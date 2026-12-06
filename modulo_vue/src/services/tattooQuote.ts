@@ -8,6 +8,12 @@ export interface TattooPriceEstimate extends TattooSessionEstimate {
     max: number;
 }
 
+export interface DepositBreakdown {
+    subtotal: number;
+    discount: number;
+    total: number;
+}
+
 export function isFullBackArea(bodyArea: string): boolean {
     const normalized = bodyArea.trim().toLocaleLowerCase('es-EC');
     return normalized === 'espalda' || normalized === 'espalda completa';
@@ -18,6 +24,31 @@ export function isValidTattooSize(sizeCm: number, bodyArea: string): boolean {
         && sizeCm >= 0
         && sizeCm <= 40
         && (sizeCm > 0 || isFullBackArea(bodyArea));
+}
+
+export function calculateDepositAmount(price: number): number {
+    if (!Number.isFinite(price) || price < 0) {
+        throw new Error('El precio de la cotización no es válido.');
+    }
+    return Math.round(price * 25) / 100;
+}
+
+export function applyDepositCoupon(subtotal: number, coupon: string | null): DepositBreakdown {
+    if (!Number.isFinite(subtotal) || subtotal < 0) {
+        throw new Error('El importe del abono no es válido.');
+    }
+    const discount = coupon?.trim().toUpperCase() === 'BIENVENIDA10'
+        ? Math.round(subtotal * 10) / 100
+        : 0;
+    return {
+        subtotal,
+        discount,
+        total: Math.round((subtotal - discount) * 100) / 100
+    };
+}
+
+export function calculateDepositBreakdown(price: number, coupon: string | null): DepositBreakdown {
+    return applyDepositCoupon(calculateDepositAmount(price), coupon);
 }
 
 export function estimateTattooPrice(

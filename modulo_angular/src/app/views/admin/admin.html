@@ -175,6 +175,27 @@
           <label>Comprobante de transferencia</label>
           <a [href]="cita.paymentReceiptUrl" target="_blank" rel="noopener noreferrer">Abrir comprobante privado</a>
         </div>
+        <div *ngIf="cita.paymentMethod === 'simulated'" class="field-row field-row-span-2">
+          <label>Abono de prueba (sin cargo real)</label>
+          <span>
+            Abono: ${{ (cita.simulatedPaymentAmount ?? 0).toFixed(2) }}
+            <ng-container *ngIf="cita.depositDiscountCode">· Cupón {{ cita.depositDiscountCode }} (10 %)</ng-container>
+            <ng-container *ngIf="cita.referralSource">· Referencia {{ cita.referralSource }}</ng-container>
+            · Pago ficticio; referencia {{ cita.simulatedPaymentReference || 'No disponible' }}.
+          </span>
+        </div>
+        <div *ngIf="cita.paymentMethod !== 'simulated'" class="field-row field-row-span-2">
+          <label>Abono requerido (25 % de la cotización)</label>
+          <span>
+            ${{ (cita.depositAmountDue ?? cita.precio / 4).toFixed(2) }}
+            <ng-container *ngIf="cita.depositDiscountCode">· Cupón {{ cita.depositDiscountCode }} (10 %)</ng-container>
+            <ng-container *ngIf="cita.referralSource">· Referencia {{ cita.referralSource }}</ng-container>
+          </span>
+        </div>
+        <div class="field-row field-row-span-2">
+          <label>Seguimiento opcional</label>
+          <span>{{ cita.feedbackContactConsent ? 'Aceptó un contacto único por correo para comentarios.' : 'No autorizó contacto de seguimiento.' }}</span>
+        </div>
         <div *ngIf="cita.aiAnalysis" class="field-row field-row-span-2">
           <label>Análisis de IA</label>
           <span>{{ cita.aiAnalysis.style }} · Complejidad {{ cita.aiAnalysis.complexity }} · Líneas {{ cita.aiAnalysis.lineDetail }} · Sombreado {{ cita.aiAnalysis.shading }} · Colores {{ cita.aiAnalysis.colors.join(', ') }}</span>
@@ -205,7 +226,7 @@
           <button
             class="success"
             type="button"
-            [disabled]="cita.estado === 'Confirmada' || !cita.paymentReceiptUrl"
+            [disabled]="cita.estado === 'Confirmada' || (!cita.paymentReceiptUrl && !(cita.paymentMethod === 'simulated' && cita.simulatedPaymentReference && cita.simulatedPaymentAmount))"
             (click)="confirmarCita(cita)"
           >
             Verificar y confirmar pago
@@ -305,12 +326,11 @@
       <label>Tipo de cuenta<input [ngModel]="configuracionPago().account_type" (ngModelChange)="updateConfiguracionPago('account_type', $event)" name="account_type" placeholder="Ahorros o corriente" required /></label>
       <label>Número de cuenta<input [ngModel]="configuracionPago().account_number" (ngModelChange)="updateConfiguracionPago('account_number', $event)" name="account_number" required /></label>
       <label>Cédula/RUC del titular<input [ngModel]="configuracionPago().account_id_number" (ngModelChange)="updateConfiguracionPago('account_id_number', $event)" name="account_id_number" required /></label>
-      <label>Monto fijo del abono (USD)<input type="number" min="0.01" step="0.01" [ngModel]="configuracionPago().deposit_amount" (ngModelChange)="updateConfiguracionPago('deposit_amount', $event)" name="deposit_amount" required /></label>
       <button class="primary" type="submit">Guardar datos de abono</button>
     </form>
     <p *ngIf="errorConfiguracionPago()" class="admin-load-error">{{ errorConfiguracionPago() }}</p>
     <p *ngIf="mensajeConfiguracionPago()" class="invoice-success">{{ mensajeConfiguracionPago() }}</p>
-    <p class="payment-review-note">El comprobante no verifica por sí solo el pago. Revisa la transferencia en tu banca y luego confirma la cita desde su tarjeta.</p>
+    <p class="payment-review-note">El abono se calcula automáticamente como el 25 % de la cotización provisional. Revisa los comprobantes de transferencias o los pagos de prueba desde cada cita antes de confirmarla.</p>
   </section>
 
 </div>

@@ -1,6 +1,7 @@
 # Dependencias
 node_modules/
 package-lock.json
+!modulo-pago/package-lock.json
 yarn.lock
 
 # Build outputs
