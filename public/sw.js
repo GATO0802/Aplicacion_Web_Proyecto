@@ -1,4 +1,4 @@
-const CACHE = 'ink-iron-v1';
+const CACHE = 'ink-iron-v2';
 const CACHE_DATE_HEADER = 'X-Ink-Iron-Cached-At';
 const BASE = [
   '/',
