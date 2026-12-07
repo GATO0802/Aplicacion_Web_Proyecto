@@ -35,7 +35,7 @@ export interface Appointment {
   original_price: number | null;
   discount_code_id: string | null;
   payment_verified_at: string | null;
-  payment_method?: 'transfer' | 'simulated';
+  payment_method?: 'transfer' | 'simulated' | 'none';
   simulated_payment_amount?: number | null;
   simulated_payment_reference?: string | null;
   deposit_amount_due?: number | null;
@@ -393,11 +393,12 @@ export async function createAppointment(
   const isAdmin = localStorage.getItem('user_role') === 'admin';
   const assignFairly = !isAdmin && appointment.artist === AUTO_ASSIGN_ARTIST;
   const paymentMethod = appointment.payment_method ?? 'transfer';
+  const manualBooking = !isAdmin && paymentMethod === 'none';
   const expectedDeposit = calculateDepositAmount(appointment.price);
   const expectedDue = appointment.deposit_discount_code === 'BIENVENIDA10'
     ? Math.round(expectedDeposit * 0.9 * 100) / 100
     : expectedDeposit;
-  if (!isAdmin && !referenceImage && !appointment.catalog_design_id) {
+  if (!isAdmin && !manualBooking && !referenceImage && !appointment.catalog_design_id) {
     throw new Error('Adjunta una foto del diseño o elige uno del catálogo.');
   }
   if (!isAdmin && paymentMethod === 'transfer' && !paymentReceipt) {
@@ -412,7 +413,18 @@ export async function createAppointment(
       throw new Error('Completa el pago simulado por el importe indicado antes de enviar la cita.');
     }
   }
-  if (!isAdmin && (
+  if (manualBooking && (
+    appointment.price !== 0
+    || appointment.deposit_amount_due != null
+    || appointment.deposit_discount_code != null
+    || appointment.referral_source != null
+    || appointment.simulated_payment_amount != null
+    || appointment.simulated_payment_reference != null
+    || paymentReceipt !== null
+  )) {
+    throw new Error('La solicitud manual debe guardarse sin precio, abono ni datos de pago.');
+  }
+  if (!isAdmin && !manualBooking && (
     appointment.deposit_amount_due !== expectedDue
     || (appointment.deposit_discount_code !== null
       && (appointment.deposit_discount_code !== 'BIENVENIDA10' || !appointment.referral_source))

@@ -44,6 +44,7 @@ const errorImagen = ref('');
 const avisoCotizacion = ref('');
 const analizandoImagen = ref(false);
 const errorCotizacion = ref('');
+const manualBooking = ref(false);
 const imagenComprobante = ref<File | null>(null);
 const nombreComprobante = ref('');
 const datosPago = ref<PaymentSettings | null>(null);
@@ -70,6 +71,7 @@ const agendaArtista = ref<string>('');
 const agendaHora = ref<string>('');
 const agendaEstilo = ref<string>('');
 const agendaZonaCuerpo = ref<string>('');
+const agendaTamanoCm = ref<number>(0);
 const agendaObservaciones = ref<string>('');
 const agendaEstado = ref<'pendiente' | 'confirmada' | 'completada' | 'cancelada'>('pendiente');
 const agendaPrecioManual = ref<number>(0);
@@ -520,10 +522,12 @@ const detalleAbono = computed(() => calculateDepositBreakdown(
 const montoAbono = computed(() => detalleAbono.value.total);
 
 const duracionEstimada = computed(() => {
-    if (tamanoCm.value === 0 && isFullBackArea(zonaCuerpo.value)) return 180;
-    if (tamanoCm.value <= 10) return 60;
-    if (tamanoCm.value <= 20) return 90;
-    if (tamanoCm.value <= 30) return 120;
+    const size = esAdmin.value ? tamanoCm.value : agendaTamanoCm.value;
+    const area = esAdmin.value ? zonaCuerpo.value : agendaZonaCuerpo.value;
+    if (size === 0 && isFullBackArea(area)) return 180;
+    if (size <= 10) return 60;
+    if (size <= 20) return 90;
+    if (size <= 30) return 120;
     return 180;
 });
 
@@ -632,6 +636,25 @@ onMounted(async () => {
     }
 });
 
+function copiarDatosSimuladorACita(): void {
+    agendaCliente.value = cliente.value.trim();
+    agendaFecha.value = fecha.value;
+    agendaArtista.value = artista.value.trim();
+    agendaEstilo.value = estilo.value.trim();
+    agendaZonaCuerpo.value = zonaCuerpo.value;
+    agendaTamanoCm.value = tamanoCm.value;
+    agendaObservaciones.value = notas.value.trim();
+}
+
+function activarAgendamientoManual(): void {
+    copiarDatosSimuladorACita();
+    manualBooking.value = true;
+    errorCotizacion.value = '';
+    limpiarComprobante();
+    simulatedPayment.value = null;
+    simulatedPaymentMessage.value = '';
+}
+
 const mostrarCotizacion = async (): Promise<void> => {
     errorCotizacion.value = '';
     errorImagen.value = '';
@@ -653,6 +676,8 @@ const mostrarCotizacion = async (): Promise<void> => {
         return;
     }
 
+    copiarDatosSimuladorACita();
+    manualBooking.value = false;
     analizandoImagen.value = true;
     errorImagen.value = '';
     avisoCotizacion.value = '';
@@ -686,19 +711,14 @@ const mostrarCotizacion = async (): Promise<void> => {
         analisisImagen.value = null;
         precioSimulado.value = null;
         rangoCotizado.value = null;
-        avisoCotizacion.value = 'No se pudo conectar con el servicio de análisis. No se generó una cotización; inténtalo de nuevo cuando el servicio esté disponible.';
+        avisoCotizacion.value = 'No se pudo conectar con el servicio de análisis. Puedes completar la cita manualmente sin cotización ni pago.';
+        manualBooking.value = true;
     } finally {
         analizandoImagen.value = false;
     }
 
     if (precioSimulado.value === null || !rangoCotizado.value) return;
 
-    // Sincroniza el formulario de agendamiento con los datos simulados.
-    agendaCliente.value = cliente.value.trim();
-    agendaFecha.value = fecha.value;
-    agendaArtista.value = artista.value.trim();
-    agendaEstilo.value = estilo.value.trim();
-    agendaZonaCuerpo.value = zonaCuerpo.value;
     const detalleImagen = analisisImagen.value && rangoCotizado.value
         ? `Análisis IA: ${analisisImagen.value.explanation}. Elementos: ${analisisImagen.value.elements.join(', ') || 'no identificados'}. Cotización preliminar: $${rangoCotizado.value.min.toFixed(2)}–$${rangoCotizado.value.max.toFixed(2)} USD (${rangoCotizado.value.estimatedSessionsMin}–${rangoCotizado.value.estimatedSessionsMax} sesiones cuando aplica). Importe provisional registrado: $${precioSimulado.value?.toFixed(2)} USD; el artista debe confirmar el precio final antes de aceptar la cita.`
         : '';
@@ -719,20 +739,21 @@ const agendarCita = async (): Promise<void> => {
         alert('Completa todos los campos del formulario para agendar la cita.');
         return;
     }
-    if (!isValidTattooSize(tamanoCm.value, agendaZonaCuerpo.value)) {
+    const appointmentSize = esAdmin.value ? tamanoCm.value : agendaTamanoCm.value;
+    if (!isValidTattooSize(appointmentSize, agendaZonaCuerpo.value)) {
         alert('Indica un tamaño entre 1 y 40 cm. Deja 0 cm únicamente si la zona es espalda completa.');
         return;
     }
 
-    if (!esAdmin.value && (precioSimulado.value === null || !rangoCotizado.value)) {
+    if (!esAdmin.value && !manualBooking.value && (precioSimulado.value === null || !rangoCotizado.value)) {
         alert('Primero presiona "Simular Cita" para generar el precio automático.');
         return;
     }
-    if (!esAdmin.value && paymentMethod.value === 'transfer' && !imagenComprobante.value) {
+    if (!esAdmin.value && !manualBooking.value && paymentMethod.value === 'transfer' && !imagenComprobante.value) {
         errorCotizacion.value = 'Adjunta el comprobante del abono antes de enviar la solicitud.';
         return;
     }
-    if (!esAdmin.value && paymentMethod.value === 'simulated' && (
+    if (!esAdmin.value && !manualBooking.value && paymentMethod.value === 'simulated' && (
         !simulatedPayment.value
         || simulatedPayment.value.amount !== montoAbono.value
         || simulatedPayment.value.coupon !== (referralCoupon.value?.code ?? null)
@@ -742,7 +763,7 @@ const agendarCita = async (): Promise<void> => {
         return;
     }
     const configuracionPago = datosPago.value;
-    if (!esAdmin.value && paymentMethod.value === 'transfer' && (!configuracionPago
+    if (!esAdmin.value && !manualBooking.value && paymentMethod.value === 'transfer' && (!configuracionPago
         || !configuracionPago.account_holder.trim()
         || !configuracionPago.account_type.trim()
         || !configuracionPago.account_number.trim()
@@ -750,8 +771,12 @@ const agendarCita = async (): Promise<void> => {
         errorCotizacion.value = 'El admin todavía no configuró todos los datos de la cuenta para transferencias.';
         return;
     }
-    if (!esAdmin.value && !imagenDiseno.value && !disenoCatalogoSeleccionado.value) {
+    if (!esAdmin.value && !manualBooking.value && !imagenDiseno.value && !disenoCatalogoSeleccionado.value) {
         errorCotizacion.value = 'Adjunta una referencia o selecciona un diseño del catálogo.';
+        return;
+    }
+    if (disenoCatalogoId.value.trim() && !disenoCatalogoSeleccionado.value) {
+        errorImagen.value = 'No encontramos ese ID en el catálogo. Verifica el código o borra el campo para continuar sin diseño.';
         return;
     }
 
@@ -763,37 +788,42 @@ const agendarCita = async (): Promise<void> => {
             appointment_date: agendaFecha.value,
             start_time: agendaHora.value,
             duration_minutes: duracionEstimada.value,
-            price: agendaPrecio.value,
+            price: manualBooking.value ? 0 : agendaPrecio.value,
             body_area: agendaZonaCuerpo.value.trim(),
-            size_cm: tamanoCm.value,
-            notes: agendaObservaciones.value.trim() || null,
+            size_cm: appointmentSize,
+            notes: [
+                agendaObservaciones.value.trim(),
+                manualBooking.value ? 'Solicitud manual: precio pendiente de cotización; no se solicitó abono.' : ''
+            ].filter(Boolean).join('\n') || null,
             tattoo_reference_path: null,
             catalog_design_id: disenoCatalogoSeleccionado.value?.id ?? null,
             catalog_image_url: disenoCatalogoSeleccionado.value?.image_url ?? null,
             payment_receipt_path: null,
-            ai_analysis: analisisImagen.value,
+            ai_analysis: manualBooking.value ? null : analisisImagen.value,
             original_price: null,
             discount_code_id: null,
-            payment_method: esAdmin.value ? 'transfer' : paymentMethod.value,
-            simulated_payment_amount: !esAdmin.value && paymentMethod.value === 'simulated' ? montoAbono.value : null,
-            simulated_payment_reference: !esAdmin.value && paymentMethod.value === 'simulated'
+            payment_method: esAdmin.value ? 'transfer' : manualBooking.value ? 'none' : paymentMethod.value,
+            simulated_payment_amount: !esAdmin.value && !manualBooking.value && paymentMethod.value === 'simulated' ? montoAbono.value : null,
+            simulated_payment_reference: !esAdmin.value && !manualBooking.value && paymentMethod.value === 'simulated'
                 ? simulatedPayment.value?.reference ?? null
                 : null,
-            deposit_amount_due: !esAdmin.value ? montoAbono.value : null,
-            deposit_discount_code: !esAdmin.value ? referralCoupon.value?.code ?? null : null,
-            referral_source: !esAdmin.value ? referralCoupon.value?.source ?? null : null,
+            deposit_amount_due: !esAdmin.value && !manualBooking.value ? montoAbono.value : null,
+            deposit_discount_code: !esAdmin.value && !manualBooking.value ? referralCoupon.value?.code ?? null : null,
+            referral_source: !esAdmin.value && !manualBooking.value ? referralCoupon.value?.source ?? null : null,
             feedback_contact_consent: !esAdmin.value && feedbackContactConsent.value,
             status: esAdmin.value ? agendaEstado.value : 'pendiente'
         }, imagenDiseno.value, imagenComprobante.value);
 
-        const appliedWelcomeCoupon = !esAdmin.value && referralCoupon.value !== null;
-        if (!esAdmin.value && referralCoupon.value) {
+        const appliedWelcomeCoupon = !manualBooking.value && !esAdmin.value && referralCoupon.value !== null;
+        if (!manualBooking.value && !esAdmin.value && referralCoupon.value) {
             consumeReferralCoupon();
             referralCoupon.value = null;
         }
         alert(esAdmin.value
             ? 'Cita agendada correctamente.'
-            : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. El abono equivale al 25 % de la cotización${appliedWelcomeCoupon ? ' con descuento de bienvenida' : ''} y la cita quedará pendiente de revisión administrativa.`);
+            : manualBooking.value
+                ? `Solicitud manual enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}, sin pago. El estudio confirmará el precio y los detalles.`
+                : `Solicitud enviada${assignedArtist ? ` y asignada a ${assignedArtist}` : ''}. El abono equivale al 25 % de la cotización${appliedWelcomeCoupon ? ' con descuento de bienvenida' : ''} y la cita quedará pendiente de revisión administrativa.`);
         agendaCliente.value = '';
         agendaFecha.value = new Date().toISOString().split('T')[0];
         agendaArtista.value = esAdmin.value ? '' : AUTO_ASSIGN_ARTIST;
@@ -803,6 +833,7 @@ const agendarCita = async (): Promise<void> => {
         agendaHora.value = '';
         agendaEstilo.value = '';
         agendaZonaCuerpo.value = '';
+        agendaTamanoCm.value = 0;
         agendaObservaciones.value = '';
         imagenDiseno.value = null;
         imagenComprobante.value = null;
@@ -820,6 +851,7 @@ const agendarCita = async (): Promise<void> => {
         paymentMethod.value = 'transfer';
         simulatedPayment.value = null;
         simulatedPaymentMessage.value = '';
+        manualBooking.value = false;
         paymentOrder.value = crypto.randomUUID();
         sessionStorage.removeItem(BORRADOR_CITA_KEY);
     } catch (error) {
@@ -962,6 +994,20 @@ const agendarCita = async (): Promise<void> => {
 
             <section class="panel-listado panel-agendamiento">
                 <h2>Agendar Cita</h2>
+                <p v-if="!manualBooking" class="nota-cotizacion">
+                    Puedes completar esta solicitud manualmente si todavía no tienes una cotización.
+                </p>
+                <button
+                    v-if="!manualBooking && !rangoCotizado"
+                    type="button"
+                    class="boton-secundario"
+                    @click="activarAgendamientoManual"
+                >
+                    Agendar sin cotización ni pago
+                </button>
+                <p v-if="manualBooking" class="nota-cotizacion" role="status">
+                    Solicitud manual: no se requiere cotización, diseño ni pago. El estudio revisará la solicitud y confirmará el precio.
+                </p>
                 <form @submit.prevent="agendarCita">
                     <div class="form-grid-agenda">
                         <div class="campo">
@@ -974,12 +1020,10 @@ const agendarCita = async (): Promise<void> => {
                         </div>
                         <div class="campo">
                             <label>Tatuador</label>
-                            <input
-                                type="text"
-                                :value="asignacionAutomatica ? 'Asignación automática según disponibilidad' : agendaArtista"
-                                readonly
-                                required
-                            />
+                            <select v-model="agendaArtista" :disabled="cargandoTatuadores || !tatuadores.length" required>
+                                <option :value="AUTO_ASSIGN_ARTIST">Al azar</option>
+                                <option v-for="tatuador in tatuadores" :key="tatuador.id" :value="tatuador.name">{{ tatuador.name }}</option>
+                            </select>
                         </div>
                         <div class="campo">
                             <label>Hora disponible</label>
@@ -995,15 +1039,20 @@ const agendarCita = async (): Promise<void> => {
                         </div>
                         <div class="campo">
                             <label>Estilo</label>
-                            <input type="text" v-model="agendaEstilo" placeholder="Estilo de tatuaje" readonly required />
+                            <input type="text" v-model="agendaEstilo" @blur="agendaEstilo = capitalizarPrimeraLetra(agendaEstilo)" placeholder="Estilo de tatuaje" required />
                         </div>
                         <div class="campo">
                             <label>Zona del cuerpo</label>
-                            <input type="text" v-model="agendaZonaCuerpo" placeholder="Ej: Brazo, espalda" readonly required />
+                            <input type="text" v-model="agendaZonaCuerpo" @blur="agendaZonaCuerpo = capitalizarPrimeraLetra(agendaZonaCuerpo)" placeholder="Ej: Brazo, espalda" required />
                         </div>
                         <div class="campo">
-                            <label>Importe provisional (pendiente de confirmar)</label>
-                            <input type="number" :value="precioSimulado !== null ? agendaPrecioAutomatico : ''" placeholder="Se genera al simular" readonly />
+                            <label>Precio</label>
+                            <strong>{{ manualBooking ? 'Pendiente de cotización · sin abono' : rangoCotizado ? `$${agendaPrecioAutomatico.toFixed(2)} provisional` : 'Genera una cotización o elige el modo manual' }}</strong>
+                        </div>
+                        <div class="campo">
+                            <label>Tamaño (cm): {{ agendaTamanoCm === 0 ? '0 · espalda completa' : agendaTamanoCm }}</label>
+                            <input type="range" min="0" max="40" step="1" v-model.number="agendaTamanoCm" />
+                            <small class="nota-cotizacion">0 cm significa espalda completa.</small>
                         </div>
                     </div>
                     <div class="campo">
@@ -1014,7 +1063,7 @@ const agendarCita = async (): Promise<void> => {
                         <label>Vincular datos del simulador</label>
                         <small class="nota-cotizacion">Tamaño: {{ tamanoCm }} cm · Zona: {{ zonaCuerpo }} · Diseño: {{ disenoCatalogoSeleccionado?.id || (imagenDiseno ? imagenDiseno.name : 'Sin referencia') }}</small>
                     </div>
-                    <div class="campo datos-abono">
+                    <div v-if="!manualBooking" class="campo datos-abono">
                         <label for="metodo-abono">Método para pagar el abono</label>
                         <select id="metodo-abono" v-model="paymentMethod">
                             <option value="transfer">Transferencia bancaria</option>
@@ -1056,12 +1105,15 @@ const agendarCita = async (): Promise<void> => {
                             <p v-if="simulatedPaymentMessage" class="nota-cotizacion" role="status">{{ simulatedPaymentMessage }}</p>
                         </template>
                     </div>
+                    <p v-else class="nota-cotizacion">
+                        No se enviará comprobante ni pago de prueba. La cita quedará pendiente para que el estudio revise la idea y acuerde el precio.
+                    </p>
                     <label class="consentimiento-contacto">
                         <input v-model="feedbackContactConsent" type="checkbox" />
                         Acepto que el estudio me contacte una sola vez por correo para pedir comentarios sobre este proceso. Es opcional.
                     </label>
                     <p v-if="errorCotizacion" class="nota-cotizacion error-imagen">{{ errorCotizacion }}</p>
-                    <button type="submit">Guardar Cita</button>
+                    <button type="submit">{{ manualBooking ? 'Solicitar cita manual' : 'Guardar Cita' }}</button>
                 </form>
             </section>
         </div>

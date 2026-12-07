@@ -230,6 +230,9 @@ onMounted(async () => {
               Abono de prueba de ${{ Number(cita.simulated_payment_amount ?? 0).toFixed(2) }} registrado
               ({{ cita.simulated_payment_reference }}). No se realizó un cargo real; la cita espera la revisión del admin.
             </template>
+            <template v-else-if="cita.payment_method === 'none'">
+              Solicitud manual pendiente de revisión; no se registró cotización ni pago.
+            </template>
             <template v-else>
               La cita queda pendiente hasta que el admin revise el comprobante de transferencia y la confirme.
             </template>
