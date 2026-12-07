@@ -203,9 +203,9 @@
     <div id="app-section" class="hidden min-h-screen bg-[#0f0f0f]">
         
         <!-- Navegación -->
-        <nav class="fixed top-0 w-full z-50 bg-[#0f0f0f]/95 backdrop-blur-md border-b border-white/5">
-            <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
-                <div class="flex items-center gap-4">
+        <nav id="app-navigation" class="fixed top-0 w-full z-50 bg-[#0f0f0f]/95 backdrop-blur-md border-b border-white/5">
+            <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center app-nav-container">
+                <div class="flex items-center gap-4 app-nav-brand">
                     <button type="button" onclick="cargarModulo('perfil')" class="w-10 h-10 rounded-full overflow-hidden border border-amber-400/50 bg-amber-500 text-zinc-900 font-bold grid place-items-center hover:border-amber-300 transition" title="Abrir mi perfil" aria-label="Abrir mi perfil">
                         <img id="nav-avatar-image" class="hidden w-full h-full object-cover" alt="Foto de perfil">
                         <span id="nav-avatar-fallback">U</span>
@@ -213,21 +213,21 @@
                     <h1 class="font-['Playfair_Display'] text-2xl font-bold text-white">INK & IRON</h1>
                     <span id="user-role" class="text-xs bg-amber-500/20 text-amber-400 px-3 py-1 rounded-full font-medium"></span>
                 </div>
-                <div class="flex items-center gap-6">
-                    <div class="flex gap-1 bg-white/5 rounded-lg p-1">
+                <div class="flex items-center gap-6 app-nav-actions">
+                    <div class="flex gap-1 bg-white/5 rounded-lg p-1 app-nav-tabs">
                         <button onclick="cargarModulo('home')" class="nav-btn active px-4 py-2 rounded text-sm font-medium transition" data-module="home">Inicio</button>
                         <button onclick="cargarModulo('react')" class="nav-btn px-4 py-2 rounded text-sm font-medium transition" data-module="react">Catálogo</button>
                         <button onclick="cargarModulo('vue')" class="nav-btn px-4 py-2 rounded text-sm font-medium transition" data-module="vue">Reservas</button>
                         <button onclick="cargarModulo('historial')" class="nav-btn px-4 py-2 rounded text-sm font-medium transition" data-module="historial">Citas realizadas</button>
                         <button onclick="cargarModulo('admin')" id="admin-btn" class="nav-btn px-4 py-2 rounded text-sm font-medium transition hidden" data-module="admin">Admin</button>
                     </div>
-                    <button onclick="cerrarSesion()" class="text-gray-400 hover:text-red-400 transition text-sm font-medium">Cerrar sesión</button>
+                    <button onclick="cerrarSesion()" class="app-nav-logout text-gray-400 hover:text-red-400 transition text-sm font-medium">Cerrar sesión</button>
                 </div>
             </div>
         </nav>
 
         <!-- Contenido -->
-        <div class="pt-20">
+        <div class="pt-20 app-content">
             <!-- Pantalla de Inicio -->
             <div id="home-view" class="hidden">
                 <div class="max-w-6xl mx-auto px-6 py-12">
