@@ -11,7 +11,7 @@ alter table public.appointments
   drop constraint if exists appointments_payment_method_check;
 alter table public.appointments
   add constraint appointments_payment_method_check
-  check (payment_method in ('transfer', 'simulated'));
+  check (payment_method in ('transfer', 'simulated', 'none'));
 
 alter table public.appointments
   drop constraint if exists appointments_simulated_payment_reference_check;
@@ -64,57 +64,68 @@ begin
     declare
       v_expected_deposit numeric(10, 2);
     begin
-      v_expected_deposit := round(new.price * 0.25, 2);
-      if new.deposit_discount_code = 'BIENVENIDA10' then
-        if new.referral_source is null then
-          raise exception 'El cupón de bienvenida requiere una referencia de campaña.';
+      if new.payment_method = 'none' then
+        if new.price <> 0
+           or new.deposit_amount_due is not null
+           or new.deposit_discount_code is not null
+           or new.referral_source is not null
+           or new.simulated_payment_amount is not null
+           or new.simulated_payment_reference is not null
+           or new.payment_receipt_path is not null then
+          raise exception 'La solicitud manual debe guardarse sin precio, abono ni datos de pago.';
         end if;
-        v_expected_deposit := round(v_expected_deposit * 0.90, 2);
-      elsif new.deposit_discount_code is not null then
-        raise exception 'El cupón de abono no es válido.';
+
+      elsif new.payment_method in ('transfer', 'simulated') then
+        v_expected_deposit := round(new.price * 0.25, 2);
+        if new.deposit_discount_code = 'BIENVENIDA10' then
+          if new.referral_source is null then
+            raise exception 'El cupón de bienvenida requiere una referencia de campaña.';
+          end if;
+          v_expected_deposit := round(v_expected_deposit * 0.90, 2);
+        elsif new.deposit_discount_code is not null then
+          raise exception 'El cupón de abono no es válido.';
+        end if;
+
+        if new.deposit_amount_due is distinct from v_expected_deposit then
+          raise exception 'El abono no coincide con el 25 por ciento de la cotización y su descuento válido.';
+        end if;
+
+        if new.tattoo_reference_path is null and new.catalog_design_id is null then
+          raise exception 'Adjunta una referencia del diseño antes de enviar la cita.';
+        end if;
+
+        if new.payment_method = 'transfer' then
+          if new.payment_receipt_path is null
+             or (storage.foldername(new.payment_receipt_path))[1] <> auth.uid()::text
+             or not exists (
+               select 1 from storage.objects
+               where bucket_id = 'tattoo-attachments' and name = new.payment_receipt_path
+             ) then
+            raise exception 'Adjunta el comprobante del abono antes de enviar la cita.';
+          end if;
+          new.simulated_payment_amount := null;
+          new.simulated_payment_reference := null;
+        elsif new.payment_receipt_path is not null
+           or new.simulated_payment_reference is null
+           or trim(new.simulated_payment_reference) = ''
+           or new.simulated_payment_amount is null
+           or new.simulated_payment_amount <> new.deposit_amount_due then
+          raise exception 'El pago simulado debe coincidir con el abono calculado.';
+        end if;
+      else
+        raise exception 'El método de pago no es válido.';
       end if;
 
-      if new.deposit_amount_due is distinct from v_expected_deposit then
-        raise exception 'El abono no coincide con el 25 por ciento de la cotización y su descuento válido.';
+      if new.tattoo_reference_path is not null and (
+        (storage.foldername(new.tattoo_reference_path))[1] <> auth.uid()::text
+        or not exists (
+          select 1 from storage.objects
+          where bucket_id = 'tattoo-attachments' and name = new.tattoo_reference_path
+        )
+      ) then
+        raise exception 'La referencia debe ser un archivo cargado por tu cuenta.';
       end if;
     end;
-
-    if new.tattoo_reference_path is null and new.catalog_design_id is null then
-      raise exception 'Adjunta una referencia del diseño antes de enviar la cita.';
-    end if;
-
-    if new.tattoo_reference_path is not null and (
-      (storage.foldername(new.tattoo_reference_path))[1] <> auth.uid()::text
-      or not exists (
-        select 1 from storage.objects
-        where bucket_id = 'tattoo-attachments' and name = new.tattoo_reference_path
-      )
-    ) then
-      raise exception 'La referencia debe ser un archivo cargado por tu cuenta.';
-    end if;
-
-    if new.payment_method = 'transfer' then
-      if new.payment_receipt_path is null
-         or (storage.foldername(new.payment_receipt_path))[1] <> auth.uid()::text
-         or not exists (
-           select 1 from storage.objects
-           where bucket_id = 'tattoo-attachments' and name = new.payment_receipt_path
-         ) then
-        raise exception 'Adjunta el comprobante del abono antes de enviar la cita.';
-      end if;
-      new.simulated_payment_amount := null;
-      new.simulated_payment_reference := null;
-    elsif new.payment_method = 'simulated' then
-      if new.payment_receipt_path is not null
-         or new.simulated_payment_reference is null
-         or trim(new.simulated_payment_reference) = ''
-         or new.simulated_payment_amount is null
-         or new.simulated_payment_amount <> new.deposit_amount_due then
-        raise exception 'El pago simulado debe coincidir con el abono calculado.';
-      end if;
-    else
-      raise exception 'El método de pago no es válido.';
-    end if;
 
     new.status := 'pendiente';
     new.payment_verified_at := null;

@@ -10,6 +10,14 @@ class SessionExpiredError extends Error {
 
 const STORAGE_KEY = 'moduloAngularCitas';
 const STORAGE_MIGRATION_KEY = 'moduloAngularCitasSinDatosDemoV1';
+const PENDING_STATUS_UPDATES_KEY = 'inkiron.admin.pending-status-updates.v1';
+
+interface PendingStatusUpdate {
+  id: string;
+  expectedStatus: string;
+  nextStatus: string;
+  state: 'pending' | 'conflict';
+}
 
 export interface Tatuador {
   id: string;
@@ -38,6 +46,9 @@ export interface ConfiguracionPago {
 })
 export class CitasService {
   private defaultCitas: CitaTatuaje[] = [];
+  readonly syncMessage = signal('');
+  readonly pendingStatusUpdates = signal<PendingStatusUpdate[]>(this.readPendingStatusUpdates());
+  private syncingStatusUpdates = false;
 
   /* Citas de demostración retiradas: las citas reales se guardan en Supabase.
     {
@@ -603,31 +614,17 @@ export class CitasService {
   async actualizarCita(updated: CitaTatuaje) {
     const config = this.getRemoteConfig();
     if (config) {
+      if (!navigator.onLine) {
+        return this.guardarEstadoPendiente(updated);
+      }
+
       const expectedStatus = this.estadoRemotoPorCita.get(updated.id);
       if (expectedStatus === undefined) {
         await this.cargarCitasRemotas();
         throw new Error('Se actualizó el listado para verificar la cita. Revísala y vuelve a guardar.');
       }
 
-      const response = await fetch(`${config.url}/rest/v1/rpc/update_appointment_for_admin`, {
-        method: 'POST',
-        headers: { apikey: config.key, Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          p_id: updated.id,
-          p_artist: updated.tatuador,
-          p_style: updated.estilo,
-          p_date: updated.fecha,
-          p_start_time: null,
-          p_body_area: updated.zonaCuerpo,
-          p_status: updated.estado.toLowerCase(),
-          p_price: updated.precio,
-          p_notes: updated.observaciones,
-          p_expected_status: expectedStatus
-        })
-      });
-      if (!response.ok) throw await this.getResponseError(response, 'No se pudo guardar la cita.');
-
-      const saved = await response.json() as boolean;
+      const saved = await this.actualizarCitaRemota(updated, expectedStatus, config);
       if (saved !== true) {
         try {
           await this.cargarCitasRemotas();
@@ -639,8 +636,168 @@ export class CitasService {
       }
 
       this.estadoRemotoPorCita.set(updated.id, updated.estado.toLowerCase());
+      this.removePendingStatusUpdate(updated.id);
+      this.syncMessage.set('');
     }
     this.updateAndSave(list => list.map(c => c.id === updated.id ? updated : c));
+    return 'saved';
+  }
+
+  async sincronizarEstadosPendientes(): Promise<void> {
+    if (!navigator.onLine || this.syncingStatusUpdates) return;
+    const pending = this.pendingStatusUpdates().filter(update => update.state === 'pending');
+    if (pending.length === 0) return;
+
+    const config = this.getRemoteConfig();
+    if (!config) {
+      this.syncMessage.set('Hay cambios pendientes, pero no se encontró una sesión válida para sincronizarlos.');
+      return;
+    }
+
+    this.syncingStatusUpdates = true;
+    try {
+      await this.cargarCitasRemotas();
+      for (const update of pending) {
+        const remoteStatus = this.estadoRemotoPorCita.get(update.id);
+        const current = this.citas().find(cita => cita.id === update.id);
+        if (!current || remoteStatus !== update.expectedStatus) {
+          this.markStatusUpdateConflict(update);
+          continue;
+        }
+
+        const updated = { ...current, estado: this.formatStatus(update.nextStatus) };
+        const saved = await this.actualizarCitaRemota(updated, update.expectedStatus, config);
+        if (!saved) {
+          await this.cargarCitasRemotas();
+          this.markStatusUpdateConflict(update);
+          continue;
+        }
+
+        this.estadoRemotoPorCita.set(update.id, update.nextStatus);
+        this.updateAndSave(list => list.map(cita => cita.id === update.id ? updated : cita));
+        this.removePendingStatusUpdate(update.id);
+      }
+
+      if (this.pendingStatusUpdates().some(update => update.state === 'pending')) {
+        this.syncMessage.set('No se pudieron sincronizar todos los cambios. Se mantienen guardados en este dispositivo.');
+      } else if (this.pendingStatusUpdates().some(update => update.state === 'conflict')) {
+        this.syncMessage.set('Conflicto: otra sesión cambió una cita. No se sobrescribió; revisa el estado actual y guarda otra vez.');
+      } else {
+        this.syncMessage.set('Los cambios sin conexión se sincronizaron.');
+      }
+    } catch (error) {
+      console.error('No se pudieron sincronizar los cambios offline de citas:', error);
+      this.syncMessage.set('No se pudo sincronizar. El cambio sigue guardado en este dispositivo y se reintentará al volver la conexión.');
+    } finally {
+      this.syncingStatusUpdates = false;
+    }
+  }
+
+  private async guardarEstadoPendiente(updated: CitaTatuaje): Promise<'queued'> {
+    if (localStorage.getItem('user_role') !== 'admin') {
+      throw new Error('Solo una cuenta administradora puede cambiar el estado de una cita.');
+    }
+
+    const current = this.citas().find(cita => cita.id === updated.id);
+    if (!current) throw new Error('No hay una copia local de esta cita para guardar el cambio offline.');
+    if (
+      current.cliente !== updated.cliente
+      || current.fecha !== updated.fecha
+      || current.tatuador !== updated.tatuador
+      || current.estilo !== updated.estilo
+      || current.zonaCuerpo !== updated.zonaCuerpo
+      || current.precio !== updated.precio
+      || current.observaciones !== updated.observaciones
+    ) {
+      throw new Error('Sin conexión solo se puede cambiar el estado. Los demás cambios necesitan conexión.');
+    }
+
+    const existing = this.pendingStatusUpdates().find(item => item.id === updated.id);
+    const expectedStatus = existing?.state === 'pending'
+      ? existing.expectedStatus
+      : this.estadoRemotoPorCita.get(updated.id) ?? current.estado.toLowerCase();
+    const nextStatus = updated.estado.toLowerCase();
+    const queue = this.pendingStatusUpdates().filter(item => item.id !== updated.id);
+    queue.push({ id: updated.id, expectedStatus, nextStatus, state: 'pending' });
+    this.savePendingStatusUpdates(queue);
+    this.updateAndSave(list => list.map(cita => cita.id === updated.id ? updated : cita));
+    this.syncMessage.set('Cambio guardado en este dispositivo; se sincronizará cuando vuelva la conexión.');
+    return 'queued';
+  }
+
+  private async actualizarCitaRemota(
+    updated: CitaTatuaje,
+    expectedStatus: string,
+    config: { url: string; key: string; token: string }
+  ): Promise<boolean> {
+    const response = await fetch(`${config.url}/rest/v1/rpc/update_appointment_for_admin`, {
+      method: 'POST',
+      headers: { apikey: config.key, Authorization: `Bearer ${config.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_id: updated.id,
+        p_artist: updated.tatuador,
+        p_style: updated.estilo,
+        p_date: updated.fecha,
+        p_start_time: null,
+        p_body_area: updated.zonaCuerpo,
+        p_status: updated.estado.toLowerCase(),
+        p_price: updated.precio,
+        p_notes: updated.observaciones,
+        p_expected_status: expectedStatus
+      })
+    });
+    if (!response.ok) throw await this.getResponseError(response, 'No se pudo guardar la cita.');
+    return await response.json() as boolean;
+  }
+
+  private readPendingStatusUpdates(): PendingStatusUpdate[] {
+    const raw = localStorage.getItem(PENDING_STATUS_UPDATES_KEY);
+    if (!raw) return [];
+
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (
+        !Array.isArray(parsed)
+        || parsed.some(item =>
+          typeof item !== 'object'
+          || item === null
+          || !('id' in item)
+          || typeof item.id !== 'string'
+          || !('expectedStatus' in item)
+          || typeof item.expectedStatus !== 'string'
+          || !('nextStatus' in item)
+          || typeof item.nextStatus !== 'string'
+          || !('state' in item)
+          || (item.state !== 'pending' && item.state !== 'conflict')
+        )
+      ) {
+        throw new Error('El formato de la cola de cambios offline no es válido.');
+      }
+      return parsed as PendingStatusUpdate[];
+    } catch (error) {
+      console.error('No se pudo leer la cola de cambios offline:', error);
+      this.syncMessage.set('No se pudo leer la cola de cambios offline. No se eliminaron sus datos.');
+      return [];
+    }
+  }
+
+  private savePendingStatusUpdates(updates: PendingStatusUpdate[]): void {
+    localStorage.setItem(PENDING_STATUS_UPDATES_KEY, JSON.stringify(updates));
+    this.pendingStatusUpdates.set(updates);
+  }
+
+  private removePendingStatusUpdate(id: string): void {
+    this.savePendingStatusUpdates(this.pendingStatusUpdates().filter(update => update.id !== id));
+  }
+
+  private markStatusUpdateConflict(update: PendingStatusUpdate): void {
+    this.savePendingStatusUpdates(this.pendingStatusUpdates().map(item =>
+      item.id === update.id ? { ...item, state: 'conflict' } : item
+    ));
+  }
+
+  private formatStatus(status: string): string {
+    return status.charAt(0).toLocaleUpperCase('es-EC') + status.slice(1);
   }
 
   restaurarCitas() {

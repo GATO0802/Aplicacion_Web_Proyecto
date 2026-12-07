@@ -112,3 +112,62 @@ body {
     height: 90vh;
     border: none;
 }
+
+@media (max-width: 767px) {
+    #app-navigation .app-nav-container {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 0.75rem;
+        padding: 0.75rem 1rem;
+    }
+
+    #app-navigation .app-nav-brand {
+        gap: 0.75rem;
+        min-width: 0;
+    }
+
+    #app-navigation .app-nav-brand > button {
+        flex: 0 0 2.5rem;
+    }
+
+    #app-navigation .app-nav-brand h1 {
+        font-size: clamp(1rem, 5vw, 1.375rem);
+        line-height: 1.1;
+        white-space: nowrap;
+    }
+
+    #app-navigation #user-role {
+        margin-left: auto;
+        white-space: nowrap;
+    }
+
+    #app-navigation .app-nav-actions {
+        align-items: stretch;
+        flex-direction: column;
+        gap: 0.5rem;
+        min-width: 0;
+    }
+
+    #app-navigation .app-nav-tabs {
+        max-width: 100%;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        scrollbar-width: thin;
+        width: 100%;
+    }
+
+    #app-navigation .app-nav-tabs .nav-btn {
+        flex: 0 0 auto;
+        padding: 0.5rem 0.75rem;
+        white-space: nowrap;
+    }
+
+    #app-navigation .app-nav-logout {
+        align-self: flex-end;
+        padding: 0.25rem 0.5rem;
+    }
+
+    #app-section > .app-content {
+        padding-top: 10rem;
+    }
+}

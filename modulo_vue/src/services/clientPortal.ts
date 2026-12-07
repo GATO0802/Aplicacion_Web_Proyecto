@@ -35,7 +35,7 @@ export interface Appointment {
   original_price: number | null;
   discount_code_id: string | null;
   payment_verified_at: string | null;
-  payment_method?: 'transfer' | 'simulated';
+  payment_method?: 'transfer' | 'simulated' | 'none';
   simulated_payment_amount?: number | null;
   simulated_payment_reference?: string | null;
   deposit_amount_due?: number | null;
@@ -104,6 +104,44 @@ async function currentUser() {
     email: data.session.user.email ?? '',
     user_metadata: data.session.user.user_metadata
   };
+}
+
+export async function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+  const user = await currentUser();
+  if (!user.email) throw new Error('No se encontró el correo de la cuenta.');
+
+  const { error: reauthenticationError } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword
+  });
+  if (reauthenticationError) throw new Error('La contraseña actual no es correcta.');
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+}
+
+export async function deleteOwnAccount(): Promise<void> {
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+
+  const { error } = await supabase.functions.invoke('delete-account', {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: SUPABASE_KEY
+    },
+    body: { confirmation: 'ELIMINAR' }
+  });
+  if (error) throw new Error(error.message || 'No se pudo desactivar y anonimizar la cuenta.');
+
+  const { error: signOutError } = await supabase.auth.signOut();
+  if (signOutError) throw signOutError;
+  localStorage.removeItem('token');
+  localStorage.removeItem('user_email');
+  localStorage.removeItem('user_role');
+  localStorage.removeItem('session_start');
+  localStorage.removeItem('mtc_session');
 }
 
 export async function getProfile(): Promise<UserProfile> {
@@ -355,11 +393,12 @@ export async function createAppointment(
   const isAdmin = localStorage.getItem('user_role') === 'admin';
   const assignFairly = !isAdmin && appointment.artist === AUTO_ASSIGN_ARTIST;
   const paymentMethod = appointment.payment_method ?? 'transfer';
+  const manualBooking = !isAdmin && paymentMethod === 'none';
   const expectedDeposit = calculateDepositAmount(appointment.price);
   const expectedDue = appointment.deposit_discount_code === 'BIENVENIDA10'
     ? Math.round(expectedDeposit * 0.9 * 100) / 100
     : expectedDeposit;
-  if (!isAdmin && !referenceImage && !appointment.catalog_design_id) {
+  if (!isAdmin && !manualBooking && !referenceImage && !appointment.catalog_design_id) {
     throw new Error('Adjunta una foto del diseño o elige uno del catálogo.');
   }
   if (!isAdmin && paymentMethod === 'transfer' && !paymentReceipt) {
@@ -374,7 +413,18 @@ export async function createAppointment(
       throw new Error('Completa el pago simulado por el importe indicado antes de enviar la cita.');
     }
   }
-  if (!isAdmin && (
+  if (manualBooking && (
+    appointment.price !== 0
+    || appointment.deposit_amount_due != null
+    || appointment.deposit_discount_code != null
+    || appointment.referral_source != null
+    || appointment.simulated_payment_amount != null
+    || appointment.simulated_payment_reference != null
+    || paymentReceipt !== null
+  )) {
+    throw new Error('La solicitud manual debe guardarse sin precio, abono ni datos de pago.');
+  }
+  if (!isAdmin && !manualBooking && (
     appointment.deposit_amount_due !== expectedDue
     || (appointment.deposit_discount_code !== null
       && (appointment.deposit_discount_code !== 'BIENVENIDA10' || !appointment.referral_source))

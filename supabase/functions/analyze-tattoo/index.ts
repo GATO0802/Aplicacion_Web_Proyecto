@@ -18,6 +18,43 @@ function isFullBackArea(bodyArea: string): boolean {
   return normalized === 'espalda' || normalized === 'espalda completa';
 }
 
+function bytesToBase64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+const SYSTEM_INSTRUCTION = 'Analiza el diseño de tatuaje y estima cuántas sesiones profesionales requeriría realizarlo, considerando la imagen, el tamaño indicado y la zona del cuerpo. Devuelve solo JSON con: style (texto breve), colors (lista de colores dominantes), lineDetail (simple|medio|alto), shading (ninguno|medio|alto), complexity (simple|media|alta|muy_alta), elements (lista breve de elementos visibles), explanation (resumen breve), estimatedSessionsMin (entero de 1 a 8) y estimatedSessionsMax (entero de 1 a 8, mayor o igual que estimatedSessionsMin). No inventes detalles visuales ni prometas un precio exacto; las sesiones y la cotización son preliminares y el artista debe confirmarlas.';
+
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    style: { type: 'string' },
+    colors: { type: 'array', items: { type: 'string' } },
+    lineDetail: { type: 'string', enum: ['simple', 'medio', 'alto'] },
+    shading: { type: 'string', enum: ['ninguno', 'medio', 'alto'] },
+    complexity: { type: 'string', enum: ['simple', 'media', 'alta', 'muy_alta'] },
+    elements: { type: 'array', items: { type: 'string' } },
+    explanation: { type: 'string' },
+    estimatedSessionsMin: { type: 'integer', minimum: 1, maximum: 8 },
+    estimatedSessionsMax: { type: 'integer', minimum: 1, maximum: 8 }
+  },
+  required: [
+    'style',
+    'colors',
+    'lineDetail',
+    'shading',
+    'complexity',
+    'elements',
+    'explanation',
+    'estimatedSessionsMin',
+    'estimatedSessionsMax'
+  ]
+};
+
 Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -33,9 +70,9 @@ Deno.serve(async (request: Request) => {
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
-  const openAiKey = Deno.env.get('OPENAI_API_KEY');
-  if (!supabaseUrl || !anonKey || !openAiKey) {
-    console.error('Missing Supabase/OpenAI env vars for analyze-tattoo');
+  const geminiKey = Deno.env.get('GEMINI_API_KEY');
+  if (!supabaseUrl || !anonKey || !geminiKey) {
+    console.error('Missing Supabase/Gemini env vars for analyze-tattoo');
     return Response.json({ error: 'La función de análisis no está configurada en el servidor.' }, { status: 503, headers: corsHeaders });
   }
 
@@ -75,45 +112,102 @@ Deno.serve(async (request: Request) => {
     return Response.json({ error: 'La imagen del catálogo no proviene de una fuente admitida.' }, { status: 400, headers: corsHeaders });
   }
 
-  const imageUrl = input.imageBase64
-    ? `data:${input.mediaType || 'image/jpeg'};base64,${input.imageBase64}`
-    : input.imageUrl as string;
+  const allowedMediaTypes = ['image/jpeg', 'image/png', 'image/webp'];
+  let mediaType = input.mediaType || 'image/jpeg';
+  let imageBase64 = input.imageBase64;
+  if (imageBase64 && !allowedMediaTypes.includes(mediaType)) {
+    return Response.json({ error: 'El formato de imagen no está admitido.' }, { status: 400, headers: corsHeaders });
+  }
 
-  const response = await fetch('https://api.openai.com/v1/chat/completions', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${openAiKey}`,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      model: 'gpt-4o-mini',
-      response_format: { type: 'json_object' },
-      messages: [
-        {
-          role: 'system',
-          content: 'Analiza el diseño de tatuaje y estima cuántas sesiones profesionales requeriría realizarlo, considerando la imagen, el tamaño indicado y la zona del cuerpo. Devuelve solo JSON con: style (texto breve), colors (lista de colores dominantes), lineDetail (simple|medio|alto), shading (ninguno|medio|alto), complexity (simple|media|alta|muy_alta), elements (lista breve de elementos visibles), explanation (resumen breve), estimatedSessionsMin (entero de 1 a 8) y estimatedSessionsMax (entero de 1 a 8, mayor o igual que estimatedSessionsMin). No inventes detalles visuales ni prometas un precio exacto; las sesiones y la cotización son preliminares y el artista debe confirmarlas.'
-        },
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: `Estilo indicado: ${input.style || 'sin indicar'}. Tamaño: ${input.sizeCm} cm. Zona: ${input.bodyArea}.` },
-            { type: 'image_url', image_url: { url: imageUrl, detail: 'low' } }
-          ]
-        }
-      ],
-      max_tokens: 450
-    })
-  });
+  if (!imageBase64 && input.imageUrl) {
+    let imageResponse: Response;
+    try {
+      imageResponse = await fetch(input.imageUrl, {
+        redirect: 'error',
+        signal: AbortSignal.timeout(8000)
+      });
+    } catch (error) {
+      console.error('Tattoo reference image fetch failed:', error);
+      return Response.json({ error: 'No se pudo cargar la imagen de referencia.' }, { status: 502, headers: corsHeaders });
+    }
+    if (!imageResponse.ok) {
+      console.error('Tattoo reference image fetch returned:', imageResponse.status);
+      return Response.json({ error: 'No se pudo cargar la imagen de referencia.' }, { status: 502, headers: corsHeaders });
+    }
+
+    mediaType = imageResponse.headers.get('content-type')?.split(';')[0].trim() || '';
+    const contentLength = Number(imageResponse.headers.get('content-length'));
+    if (
+      !allowedMediaTypes.includes(mediaType)
+      || (Number.isFinite(contentLength) && contentLength > 5_000_000)
+    ) {
+      return Response.json({ error: 'La imagen supera el tamaño admitido o tiene un formato no válido.' }, { status: 413, headers: corsHeaders });
+    }
+
+    const imageBytes = new Uint8Array(await imageResponse.arrayBuffer());
+    if (imageBytes.length > 5_000_000) {
+      return Response.json({ error: 'La imagen supera el tamaño admitido para analizar.' }, { status: 413, headers: corsHeaders });
+    }
+    imageBase64 = bytesToBase64(imageBytes);
+  }
+  if (!imageBase64) {
+    return Response.json({ error: 'Incluye una imagen de referencia para cotizar.' }, { status: 400, headers: corsHeaders });
+  }
+
+  let response: Response;
+  try {
+    response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+      method: 'POST',
+      headers: {
+        'x-goog-api-key': geminiKey,
+        'Content-Type': 'application/json',
+        'Api-Revision': '2026-05-20'
+      },
+      body: JSON.stringify({
+        model: Deno.env.get('GEMINI_MODELO') ?? 'gemini-3.1-flash-lite',
+        system_instruction: SYSTEM_INSTRUCTION,
+        input: [
+          { type: 'text', text: `Estilo indicado: ${input.style || 'sin indicar'}. Tamaño: ${input.sizeCm} cm. Zona: ${input.bodyArea}.` },
+          { type: 'image', data: imageBase64, mime_type: mediaType }
+        ],
+        response_format: { type: 'text', mime_type: 'application/json', schema: RESPONSE_SCHEMA },
+        generation_config: { thinking_level: 'low' },
+        store: false
+      }),
+      signal: AbortSignal.timeout(25_000)
+    });
+  } catch (error) {
+    console.error('Gemini tattoo analysis request failed:', error);
+    return Response.json({ error: 'El servicio de análisis no respondió a tiempo.' }, { status: 504, headers: corsHeaders });
+  }
 
   if (!response.ok) {
     const detail = await response.text();
-    console.error('OpenAI tattoo analysis failed:', response.status, detail);
+    console.error('Gemini tattoo analysis failed:', response.status, detail);
     return Response.json({ error: 'No se pudo analizar la imagen. Inténtalo nuevamente.' }, { status: 502, headers: corsHeaders });
   }
 
-  const result = await response.json();
-  const content = result.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') {
+  let content: string;
+  try {
+    const result: unknown = await response.json();
+    if (typeof result !== 'object' || result === null || !('steps' in result) || !Array.isArray(result.steps)) {
+      throw new Error('Gemini returned no interaction steps.');
+    }
+    const output = result.steps.find((step: unknown) =>
+      typeof step === 'object' && step !== null && 'type' in step && step.type === 'model_output'
+    );
+    if (typeof output !== 'object' || output === null || !('content' in output) || !Array.isArray(output.content)) {
+      throw new Error('Gemini returned no model output.');
+    }
+    const textContent = output.content.find((part: unknown) =>
+      typeof part === 'object' && part !== null && 'type' in part && part.type === 'text'
+    );
+    if (typeof textContent !== 'object' || textContent === null || !('text' in textContent) || typeof textContent.text !== 'string') {
+      throw new Error('Gemini returned no text analysis.');
+    }
+    content = textContent.text;
+  } catch (error) {
+    console.error('Gemini tattoo analysis response could not be read:', error);
     return Response.json({ error: 'El servicio de análisis devolvió una respuesta vacía.' }, { status: 502, headers: corsHeaders });
   }
 

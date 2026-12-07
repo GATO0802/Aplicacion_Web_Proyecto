@@ -40,6 +40,9 @@
   </div>
 
   <p *ngIf="loadError()" class="admin-load-error">{{ loadError() }}</p>
+  <p *ngIf="offlineSyncMessage()" class="admin-load-error" role="status" aria-live="polite">
+    {{ offlineSyncMessage() }}
+  </p>
 
   <section *ngIf="seccionActiva() === 'resumen'" class="admin-section">
     <div class="section-header admin-section-heading">
