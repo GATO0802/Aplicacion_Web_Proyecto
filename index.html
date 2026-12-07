@@ -51,24 +51,20 @@
                     >
                 </div>
 
+                <button type="button" onclick="mostrarRecuperacion()" class="text-sm text-amber-400 hover:text-amber-300">
+                    ¿Olvidaste tu contraseña?
+                </button>
+
                 <div id="error-message" class="hidden bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-red-400 text-sm"></div>
                 <div id="success-message" class="hidden bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 text-emerald-400 text-sm"></div>
 
-                <!-- Botones de Login -->
-                <div class="grid grid-cols-2 gap-3 pt-4">
+                <div class="pt-4">
                     <button
                         type="button"
-                        onclick="procesarAcceso('login', 'cliente')"
-                        class="bg-amber-500 hover:bg-amber-600 text-black font-semibold py-3 rounded-lg transition duration-200 text-sm tracking-wide"
+                        onclick="procesarAcceso('login')"
+                        class="w-full bg-amber-500 hover:bg-amber-600 text-black font-semibold py-3 rounded-lg transition duration-200 text-sm tracking-wide"
                     >
-                        Entrar como Cliente
-                    </button>
-                    <button
-                        type="button"
-                        onclick="procesarAcceso('login', 'admin')"
-                        class="bg-white/10 hover:bg-white/20 border border-white/20 text-white font-semibold py-3 rounded-lg transition duration-200 text-sm tracking-wide"
-                    >
-                        Administrador
+                        Iniciar sesión
                     </button>
                 </div>
 
@@ -94,11 +90,48 @@
                 </p>
             </form>
 
+            <section id="recover-form" class="hidden bg-[#1a1a1a] border border-white/10 rounded-lg p-8 backdrop-blur-sm space-y-5">
+                <div class="text-center">
+                    <h2 id="recover-title" class="text-xl font-semibold text-white">Recuperar contraseña</h2>
+                    <p id="recover-description" class="text-sm text-gray-400 mt-1">Te enviaremos un enlace seguro a tu correo.</p>
+                </div>
+                <div id="recover-email-field">
+                    <label for="recover-email" class="block text-sm font-medium text-gray-300 mb-2">Correo electrónico</label>
+                    <input id="recover-email" type="email" required placeholder="tu@correo.com"
+                        class="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition">
+                </div>
+                <button id="recover-send-link" type="button" onclick="solicitarEnlaceRecuperacion()"
+                    class="w-full bg-amber-500 hover:bg-amber-600 text-black font-semibold py-3 rounded-lg transition">
+                    Enviar enlace
+                </button>
+                <div id="recover-password-step" class="hidden space-y-4">
+                    <div>
+                        <label for="recover-new-password" class="block text-sm font-medium text-gray-300 mb-2">Nueva contraseña</label>
+                        <input id="recover-new-password" type="password" minlength="6" autocomplete="new-password"
+                            class="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition">
+                    </div>
+                    <div>
+                        <label for="recover-confirm-password" class="block text-sm font-medium text-gray-300 mb-2">Confirmar contraseña</label>
+                        <input id="recover-confirm-password" type="password" minlength="6" autocomplete="new-password"
+                            class="w-full bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-white placeholder-gray-500 focus:outline-none focus:border-amber-400 focus:ring-1 focus:ring-amber-400 transition">
+                    </div>
+                    <button type="button" onclick="actualizarContrasenaRecuperacion()"
+                        class="w-full bg-emerald-500 hover:bg-emerald-600 text-black font-semibold py-3 rounded-lg transition">
+                        Guardar nueva contraseña
+                    </button>
+                </div>
+                <div id="recover-error-message" class="hidden bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-red-400 text-sm" role="alert"></div>
+                <div id="recover-success-message" class="hidden bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-3 text-emerald-400 text-sm" role="status"></div>
+                <button type="button" onclick="ocultarRecuperacion()" class="w-full text-sm text-gray-300 hover:text-white">
+                    Volver al inicio de sesión
+                </button>
+            </section>
+
             <!-- Formulario de Registro -->
             <form id="register-form" class="hidden bg-[#1a1a1a] border border-white/10 rounded-lg p-8 backdrop-blur-sm space-y-5">
                 <div class="text-center">
                     <h2 class="text-xl font-semibold text-white">Crear cuenta de cliente</h2>
-                    <p class="text-sm text-gray-400 mt-1">Completa tus datos para crear tus credenciales</p>
+                    <p class="text-sm text-gray-400 mt-1">Confirma tu correo para activar la cuenta. Aceptamos cualquier proveedor.</p>
                 </div>
 
                 <div>
@@ -406,7 +439,32 @@
 
         // ===== GESTIÓN DE SESIÓN =====
         function esCorreoValido(correo) {
-            return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo);
+            const valor = String(correo || '').trim();
+            const partes = valor.split('@');
+            if (partes.length !== 2) return false;
+
+            const [usuario, dominio] = partes;
+            if (
+                !usuario
+                || usuario.length > 64
+                || usuario.startsWith('.')
+                || usuario.endsWith('.')
+                || usuario.includes('..')
+                || !/^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+$/i.test(usuario)
+                || dominio.length > 253
+            ) return false;
+
+            const etiquetas = dominio.split('.');
+            return etiquetas.length > 1
+                && etiquetas[etiquetas.length - 1].length >= 2
+                && /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/i.test(dominio);
+        }
+
+        const ADMINS_PERMITIDOS = new Set(['admin@inkiorn.com']);
+
+        function obtenerRolUsuario(user) {
+            const email = (user?.email || '').trim().toLowerCase();
+            return ADMINS_PERMITIDOS.has(email) ? 'admin' : 'cliente';
         }
 
         function capitalizarPrimeraLetra(valor) {
@@ -448,6 +506,17 @@
             successMsg.classList.remove('hidden');
         }
 
+        function mostrarMensajeRecuperacion(tipo, mensaje) {
+            const errorMsg = document.getElementById('recover-error-message');
+            const successMsg = document.getElementById('recover-success-message');
+            errorMsg.classList.add('hidden');
+            successMsg.classList.add('hidden');
+
+            const output = tipo === 'error' ? errorMsg : successMsg;
+            output.textContent = mensaje;
+            output.classList.remove('hidden');
+        }
+
         async function actualizarAvatarNavegacion() {
             const image = document.getElementById('nav-avatar-image');
             const fallback = document.getElementById('nav-avatar-fallback');
@@ -472,37 +541,44 @@
             }
         }
 
-        function guardarSesionCliente(session, user) {
+        function guardarSesionUsuario(session, user) {
             const email = (user?.email || '').toLowerCase();
-            if (!session || !email) return false;
+            if (!session || !email) return null;
+            const role = obtenerRolUsuario(user);
 
             localStorage.setItem('token', session.access_token);
             localStorage.setItem('user_email', email);
-            localStorage.setItem('user_role', 'cliente');
+            localStorage.setItem('user_role', role);
             localStorage.setItem('session_start', new Date().toISOString());
             localStorage.setItem('mtc_session', JSON.stringify({
                 user: email,
-                role: 'cliente',
+                role,
                 authenticated: true
             }));
-            return true;
+            return role;
         }
 
         window.continuarConGoogle = async () => {
             document.getElementById('register-error-message').classList.add('hidden');
-            const { error } = await supabase.auth.signInWithOAuth({
-                provider: 'google',
-                options: {
-                    redirectTo: window.location.origin + window.location.pathname
+            try {
+                const { error } = await supabase.auth.signInWithOAuth({
+                    provider: 'google',
+                    options: {
+                        redirectTo: window.location.origin + window.location.pathname
+                    }
+                });
+                if (error) throw error;
+            } catch (error) {
+                console.error('No se pudo iniciar sesión con Google:', error);
+                if (document.getElementById('register-form').classList.contains('hidden')) {
+                    mostrarMensajeLogin('error', error instanceof Error ? error.message : 'No se pudo iniciar sesión con Google');
+                } else {
+                    mostrarMensajeRegistro('error', error instanceof Error ? error.message : 'No se pudo iniciar sesión con Google');
                 }
-            });
-
-            if (error) {
-                mostrarMensajeRegistro('error', error.message || 'No se pudo iniciar sesión con Google');
             }
         };
 
-        window.procesarAcceso = async (modo, rol = 'cliente') => {
+        window.procesarAcceso = async (modo) => {
             const email = document.getElementById('email').value.trim();
             const password = document.getElementById('password').value.trim();
             document.getElementById('error-message').classList.add('hidden');
@@ -526,41 +602,27 @@
                         return;
                     }
 
-                    if (data.session) {
-                        const emailAutenticado = (data.user?.email || email).toLowerCase();
-                        const rolSolicitado = rol === 'admin' ? 'admin' : 'cliente';
-                        const adminsPermitidos = new Set(['admin@inkiorn.com']);
-                        const esAdminAutorizado = adminsPermitidos.has(emailAutenticado);
-                        const rolFinal = (rolSolicitado === 'admin' && esAdminAutorizado) ? 'admin' : 'cliente';
-
-                        if (rolSolicitado === 'cliente' && esAdminAutorizado) {
-                            mostrarMensajeLogin('error', 'Esta cuenta es de administrador. Ingresa con el botón "Administrador".');
-                            return;
-                        }
-
-                        if (rolSolicitado === 'admin' && !esAdminAutorizado) {
-                            mostrarMensajeLogin('error', 'Tu cuenta no tiene permisos de administrador');
-                            return;
-                        }
-
-                        // Guardar sesión en localStorage (compartida con módulos)
-                        localStorage.setItem('token', data.session.access_token);
-                        localStorage.setItem('user_email', emailAutenticado);
-                        localStorage.setItem('user_role', rolFinal);
-                        localStorage.setItem('session_start', new Date().toISOString());
-
-                        localStorage.setItem('mtc_session', JSON.stringify({
-                            user: emailAutenticado,
-                            role: rolFinal,
-                            authenticated: true
-                        }));
-
-                        // Mostrar aplicación
-                        iniciarAplicacion(rolFinal);
+                    if (!data.session || !data.user) {
+                        mostrarMensajeLogin('error', 'Confirma tu correo desde el mensaje que te enviamos y vuelve a iniciar sesión.');
+                        return;
                     }
+
+                    if (!data.user.email_confirmed_at) {
+                        await supabase.auth.signOut();
+                        mostrarMensajeLogin('error', 'Tu correo aún no está confirmado. Revisa tu bandeja de entrada.');
+                        return;
+                    }
+
+                    const rolFinal = guardarSesionUsuario(data.session, data.user);
+                    if (!rolFinal) {
+                        mostrarMensajeLogin('error', 'No se pudo validar la cuenta. Intenta iniciar sesión nuevamente.');
+                        return;
+                    }
+                    iniciarAplicacion(rolFinal);
                 }
             } catch (err) {
-                mostrarMensajeLogin('error', 'Error al conectar. Intenta de nuevo.');
+                console.error('Error al iniciar sesión:', err);
+                mostrarMensajeLogin('error', err instanceof Error ? err.message : 'Error al conectar. Intenta de nuevo.');
             }
         };
 
@@ -590,6 +652,102 @@
             passConfirm.value = '';
             document.getElementById('register-error-message').classList.add('hidden');
             document.getElementById('register-success-message').classList.add('hidden');
+        };
+
+        window.mostrarRecuperacion = () => {
+            document.getElementById('login-form').classList.add('hidden');
+            document.getElementById('register-form').classList.add('hidden');
+            document.getElementById('recover-form').classList.remove('hidden');
+            document.getElementById('recover-email').value = document.getElementById('email').value.trim();
+            document.getElementById('recover-email-field').classList.remove('hidden');
+            document.getElementById('recover-send-link').classList.remove('hidden');
+            document.getElementById('recover-password-step').classList.add('hidden');
+            document.getElementById('recover-title').textContent = 'Recuperar contraseña';
+            document.getElementById('recover-description').textContent = 'Te enviaremos un enlace seguro a tu correo.';
+            document.getElementById('recover-error-message').classList.add('hidden');
+            document.getElementById('recover-success-message').classList.add('hidden');
+        };
+
+        window.ocultarRecuperacion = () => {
+            document.getElementById('recover-form').classList.add('hidden');
+            document.getElementById('login-form').classList.remove('hidden');
+        };
+
+        function mostrarCambioContrasenaPorEnlace(email) {
+            document.getElementById('login-form').classList.add('hidden');
+            document.getElementById('register-form').classList.add('hidden');
+            document.getElementById('recover-form').classList.remove('hidden');
+            document.getElementById('recover-email').value = email;
+            document.getElementById('recover-email-field').classList.add('hidden');
+            document.getElementById('recover-send-link').classList.add('hidden');
+            document.getElementById('recover-password-step').classList.remove('hidden');
+            document.getElementById('recover-title').textContent = 'Elige una nueva contraseña';
+            document.getElementById('recover-description').textContent = 'El enlace fue validado. Crea una contraseña nueva para tu cuenta.';
+            document.getElementById('recover-error-message').classList.add('hidden');
+            document.getElementById('recover-success-message').classList.add('hidden');
+            document.getElementById('recover-new-password').value = '';
+            document.getElementById('recover-confirm-password').value = '';
+        }
+
+        window.solicitarEnlaceRecuperacion = async () => {
+            const email = document.getElementById('recover-email').value.trim().toLowerCase();
+            if (!esCorreoValido(email)) {
+                mostrarMensajeRecuperacion('error', 'Ingresa un correo válido.');
+                return;
+            }
+
+            try {
+                const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                    redirectTo: window.location.origin + window.location.pathname
+                });
+                if (error) throw error;
+
+                mostrarMensajeRecuperacion('success', 'Si existe una cuenta con ese correo, recibirás un enlace seguro. Ábrelo para volver aquí y elegir una contraseña nueva; revisa también la carpeta de spam.');
+            } catch (error) {
+                console.error('No se pudo solicitar la recuperación de contraseña:', error);
+                mostrarMensajeRecuperacion('error', error instanceof Error ? error.message : 'No se pudo enviar el enlace. Intenta de nuevo.');
+            }
+        };
+
+        window.actualizarContrasenaRecuperacion = async () => {
+            const password = document.getElementById('recover-new-password').value;
+            const confirmPassword = document.getElementById('recover-confirm-password').value;
+
+            if (password.length < 6) {
+                mostrarMensajeRecuperacion('error', 'La nueva contraseña debe tener al menos 6 caracteres.');
+                return;
+            }
+            if (password !== confirmPassword) {
+                mostrarMensajeRecuperacion('error', 'Las contraseñas no coinciden.');
+                return;
+            }
+
+            try {
+                const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+                if (sessionError) throw sessionError;
+                const email = sessionData.session?.user.email || '';
+                if (!sessionData.session || !email) {
+                    throw new Error('El enlace de recuperación venció. Solicita uno nuevo.');
+                }
+
+                const { error: updateError } = await supabase.auth.updateUser({ password });
+                if (updateError) throw updateError;
+
+                const { error: signOutError } = await supabase.auth.signOut();
+                if (signOutError) {
+                    console.error('La contraseña cambió, pero no se pudo cerrar la sesión de recuperación:', signOutError);
+                }
+                document.getElementById('email').value = email;
+                document.getElementById('password').value = '';
+                document.getElementById('recover-new-password').value = '';
+                document.getElementById('recover-confirm-password').value = '';
+                history.replaceState(null, '', window.location.pathname);
+                window.ocultarRecuperacion();
+                mostrarMensajeLogin('success', 'Contraseña actualizada. Ya puedes iniciar sesión.');
+            } catch (error) {
+                console.error('No se pudo validar el enlace de recuperación o cambiar la contraseña:', error);
+                mostrarMensajeRecuperacion('error', error instanceof Error ? error.message : 'No se pudo cambiar la contraseña. Solicita otro enlace e inténtalo de nuevo.');
+            }
         };
 
         window.crearCuentaCliente = async () => {
@@ -656,15 +814,21 @@
                 }
 
                 if (data.session) {
-                    await supabase.auth.signOut();
+                    const { error: signOutError } = await supabase.auth.signOut();
+                    if (signOutError) throw signOutError;
+                    if (data.user?.email_confirmed_at) {
+                        mostrarMensajeRegistro('error', 'El proyecto Supabase permite iniciar sesión sin confirmar el correo. Activa Confirm email en Authentication > Providers > Email para exigir la verificación.');
+                        return;
+                    }
                 }
 
                 ocultarRegistro();
                 document.getElementById('email').value = email;
                 document.getElementById('password').value = '';
-                mostrarMensajeLogin('success', 'Cuenta creada correctamente. Ahora inicia sesión como cliente.');
+                mostrarMensajeLogin('success', 'Revisa tu correo y confirma la cuenta antes de iniciar sesión. Si el correo está mal escrito, regístrate otra vez con la dirección correcta.');
             } catch (err) {
-                mostrarMensajeRegistro('error', 'Error al crear la cuenta. Intenta de nuevo.');
+                console.error('Error al crear la cuenta:', err);
+                mostrarMensajeRegistro('error', err instanceof Error ? err.message : 'Error al crear la cuenta. Intenta de nuevo.');
             }
         };
 
@@ -729,8 +893,23 @@
 
         // Restaurar una sesión de correo o la sesión que Supabase devuelve tras Google.
         (async () => {
+            const hashParams = new URLSearchParams(window.location.hash.slice(1));
+            const queryParams = new URLSearchParams(window.location.search);
+            const recoveryRequested = hashParams.get('type') === 'recovery'
+                || queryParams.get('type') === 'recovery';
             const tokenGuardado = localStorage.getItem('token');
             const { data, error } = await supabase.auth.getSession();
+            if (recoveryRequested) {
+                if (error || !data.session?.user.email) {
+                    if (error) console.error('No se pudo validar el enlace de recuperación:', error.message);
+                    window.mostrarRecuperacion();
+                    mostrarMensajeRecuperacion('error', 'El enlace de recuperación venció o ya se usó. Solicita uno nuevo.');
+                } else {
+                    mostrarCambioContrasenaPorEnlace(data.session.user.email);
+                }
+                return;
+            }
+
             if (error) {
                 console.error('No se pudo restaurar la sesión de Supabase:', error.message);
                 if (tokenGuardado) {
@@ -746,12 +925,8 @@
 
             if (data.session?.access_token && data.session.user) {
                 const email = (data.session.user.email || '').toLowerCase();
-                const role = localStorage.getItem('user_role') === 'admin' && email === 'admin@inkiorn.com'
-                    ? 'admin'
-                    : 'cliente';
-                localStorage.setItem('token', data.session.access_token);
-                localStorage.setItem('user_email', email);
-                localStorage.setItem('user_role', role);
+                const role = guardarSesionUsuario(data.session, data.session.user);
+                if (!role) return;
                 localStorage.setItem('session_start', localStorage.getItem('session_start') || new Date().toISOString());
                 iniciarAplicacion(role);
                 return;

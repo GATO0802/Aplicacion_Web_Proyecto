@@ -1,4 +1,4 @@
-import { Component, computed, signal } from '@angular/core';
+import { Component, computed, HostListener, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -50,6 +50,7 @@ export class AdminComponent {
   private router: Router;
   private citasService: CitasService;
   loadError = signal('');
+  offlineSyncMessage!: CitasService['syncMessage'];
   artistError = signal('');
   nuevoTatuador = signal('');
   configuracionPago = signal<ConfiguracionPago>({
@@ -75,10 +76,13 @@ export class AdminComponent {
     this.citasService = citasService;
     this.citas = citasService.citas;
     this.tatuadores = citasService.tatuadores;
+    this.offlineSyncMessage = citasService.syncMessage;
 
-    void this.citasService.cargarCitasRemotas().catch((error: unknown) => {
-      this.loadError.set(error instanceof Error ? error.message : 'No se pudieron cargar las citas reales.');
-    });
+    void this.citasService.cargarCitasRemotas()
+      .then(() => this.citasService.sincronizarEstadosPendientes())
+      .catch((error: unknown) => {
+        this.loadError.set(error instanceof Error ? error.message : 'No se pudieron cargar las citas reales.');
+      });
     void this.citasService.cargarTatuadoresRemotos().catch((error: unknown) => {
       this.artistError.set(error instanceof Error ? error.message : 'No se pudo cargar la lista de tatuadores.');
     });
@@ -91,6 +95,11 @@ export class AdminComponent {
     this.seccionActiva.set(section);
     this.menuAbierto.set(false);
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  @HostListener('window:online')
+  sincronizarAlVolverLaConexion() {
+    void this.citasService.sincronizarEstadosPendientes();
   }
 
   toggleMenu() {

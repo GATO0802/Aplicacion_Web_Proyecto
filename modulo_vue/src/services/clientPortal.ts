@@ -106,6 +106,44 @@ async function currentUser() {
   };
 }
 
+export async function changeOwnPassword(currentPassword: string, newPassword: string): Promise<void> {
+  const user = await currentUser();
+  if (!user.email) throw new Error('No se encontró el correo de la cuenta.');
+
+  const { error: reauthenticationError } = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword
+  });
+  if (reauthenticationError) throw new Error('La contraseña actual no es correcta.');
+
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw error;
+}
+
+export async function deleteOwnAccount(): Promise<void> {
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
+  const accessToken = data.session?.access_token;
+  if (!accessToken) throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+
+  const { error } = await supabase.functions.invoke('delete-account', {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      apikey: SUPABASE_KEY
+    },
+    body: { confirmation: 'ELIMINAR' }
+  });
+  if (error) throw new Error(error.message || 'No se pudo desactivar y anonimizar la cuenta.');
+
+  const { error: signOutError } = await supabase.auth.signOut();
+  if (signOutError) throw signOutError;
+  localStorage.removeItem('token');
+  localStorage.removeItem('user_email');
+  localStorage.removeItem('user_role');
+  localStorage.removeItem('session_start');
+  localStorage.removeItem('mtc_session');
+}
+
 export async function getProfile(): Promise<UserProfile> {
   const user = await currentUser();
   const { data, error } = await getAuthenticatedSupabaseClient()

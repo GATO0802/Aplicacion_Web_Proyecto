@@ -21,6 +21,9 @@ El repositorio incluye [`render.yaml`](./render.yaml), que define dos Static Sit
 4. El sitio del widget añade `Access-Control-Allow-Origin: *` para permitir que la app cargue su módulo JavaScript desde otro origen. El widget no recibe credenciales ni datos de pago reales.
 5. En Supabase Auth, agrega el dominio de la app a las URLs de redirección permitidas y establece la URL de producción como `Site URL`.
 6. La clave `GEMINI_API_KEY` debe existir únicamente en los secretos de la Edge Function `tattoo-intake-assistant` de Supabase.
+7. En **Authentication > Providers > Email**, activa **Confirm email**. El registro del sitio exige que el correo esté confirmado antes de iniciar sesión.
+8. La recuperación usa el enlace estándar de **Reset Password** de Supabase y no requiere editar la plantilla ni configurar SMTP propio. Comprueba que la URL de producción esté en las URLs de redirección permitidas; al abrir el enlace, la app permite establecer una contraseña nueva.
+9. `delete-account` ya está desplegada en el proyecto Supabase activo. Si se modifica o se conecta otro proyecto, despliega desde la raíz con `supabase functions deploy delete-account --project-ref <PROJECT_REF>`. Conserva `SUPABASE_SERVICE_ROLE_KEY` solo en los secretos del entorno de servidor de Supabase; nunca la configures en Render ni en el navegador.
 
 El Blueprint ejecuta el CLI de Angular directamente en Linux: el script local `npm run build` de Angular utiliza sintaxis de Windows. Ambos sitios usan Node 22.23.4 y la compilación Angular limita sus workers a uno.
 
@@ -29,6 +32,8 @@ El Blueprint ejecuta el CLI de Angular directamente en Linux: el script local `n
 Desde el dominio publicado, verifica:
 
 - Inicio/cierre de sesión de cliente y administrador.
+- Registro con confirmación del correo, recuperación mediante enlace y cambio de contraseña desde el perfil.
+- Desactivación y anonimización de una cuenta de prueba; confirma que el acceso se bloquea y las citas existentes se conservan.
 - Catálogo, imágenes y navegación a React, Vue y Angular.
 - Asistente con texto, imagen y audio, con sesión de cliente.
 - Cotización, cupón, pago ficticio aceptado/rechazado y estado pendiente de aprobación.

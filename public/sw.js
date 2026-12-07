@@ -11,17 +11,22 @@ const BASE = [
 ];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(guardarBase());
+  event.waitUntil((async () => {
+    await guardarBase();
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((names) => Promise.all(
+  event.waitUntil((async () => {
+    const names = await caches.keys();
+    await Promise.all(
       names
         .filter((name) => name.startsWith('ink-iron-') && name !== CACHE)
         .map((name) => caches.delete(name))
-    ))
-  );
+    );
+    await self.clients.claim();
+  })());
 });
 
 self.addEventListener('fetch', (event) => {
@@ -71,12 +76,17 @@ async function guardarBase() {
   const pages = [];
 
   for (const path of BASE) {
-    const response = await fetch(path, { cache: 'reload' });
-    if (!response.ok) throw new Error(`No se pudo precargar ${path}: ${response.status}`);
+    try {
+      const response = await fetch(path, { cache: 'reload' });
+      if (!response.ok) throw new Error(`No se pudo precargar ${path}: ${response.status}`);
 
-    const stampedResponse = await marcarCopia(response);
-    await cache.put(path, stampedResponse.clone());
-    if (path === '/' || path.endsWith('/')) pages.push({ path, response: stampedResponse });
+      const stampedResponse = await marcarCopia(response);
+      await cache.put(path, stampedResponse.clone());
+      if (path === '/' || path.endsWith('/')) pages.push({ path, response: stampedResponse });
+    } catch (error) {
+      console.error(`Error al precargar ${path}:`, error);
+      if (path === '/') throw error;
+    }
   }
 
   const assetPaths = new Set();
@@ -92,9 +102,13 @@ async function guardarBase() {
   }
 
   await Promise.all([...assetPaths].map(async (path) => {
-    const response = await fetch(path, { cache: 'reload' });
-    if (!response.ok) throw new Error(`No se pudo precargar ${path}: ${response.status}`);
-    await cache.put(path, await marcarCopia(response));
+    try {
+      const response = await fetch(path, { cache: 'reload' });
+      if (!response.ok) throw new Error(`No se pudo precargar ${path}: ${response.status}`);
+      await cache.put(path, await marcarCopia(response));
+    } catch (error) {
+      console.error(`Error al precargar el recurso ${path}:`, error);
+    }
   }));
 }
 

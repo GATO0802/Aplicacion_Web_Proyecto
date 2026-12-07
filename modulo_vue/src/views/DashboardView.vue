@@ -30,6 +30,8 @@ const fecha = ref<string>(new Date().toISOString().split('T')[0]);
 const tamanoCm = ref<number>(0);
 const zonaCuerpo = ref<string>('Espalda');
 const notas = ref<string>('');
+const notasManuales = ref<string>('');
+const notasAsistente = ref<string>('');
 const precioSimulado = ref<number | null>(null);
 const rangoCotizado = ref<TattooPriceEstimate | null>(null);
 const imagenDiseno = ref<File | null>(null);
@@ -88,6 +90,8 @@ interface AppointmentDraft {
     tamanoCm: number;
     zonaCuerpo: string;
     notas: string;
+    notasManuales?: string;
+    notasAsistente?: string;
     disenoCatalogoId: string;
     agendaCliente: string;
     agendaFecha: string;
@@ -147,6 +151,13 @@ function readAppointmentDraft(): AppointmentDraft | null {
         sessionStorage.removeItem(BORRADOR_CITA_KEY);
         return null;
     }
+    if (
+        ('notasManuales' in value && typeof value.notasManuales !== 'string')
+        || ('notasAsistente' in value && typeof value.notasAsistente !== 'string')
+    ) {
+        sessionStorage.removeItem(BORRADOR_CITA_KEY);
+        return null;
+    }
     const textFields: Array<keyof AppointmentDraft> = [
         'cliente', 'artista', 'estilo', 'fecha', 'zonaCuerpo', 'notas',
         'disenoCatalogoId', 'agendaCliente', 'agendaFecha', 'agendaArtista',
@@ -175,6 +186,8 @@ if (borradorGuardado) {
     tamanoCm.value = borradorGuardado.tamanoCm;
     zonaCuerpo.value = borradorGuardado.zonaCuerpo;
     notas.value = borradorGuardado.notas;
+    notasManuales.value = borradorGuardado.notasManuales ?? borradorGuardado.notas;
+    notasAsistente.value = borradorGuardado.notasAsistente ?? '';
     disenoCatalogoId.value = borradorGuardado.disenoCatalogoId;
     agendaCliente.value = borradorGuardado.agendaCliente;
     agendaFecha.value = borradorGuardado.agendaFecha;
@@ -190,7 +203,7 @@ if (borradorGuardado) {
 
 watch(
     [
-        cliente, artista, estilo, fecha, tamanoCm, zonaCuerpo, notas, disenoCatalogoId,
+        cliente, artista, estilo, fecha, tamanoCm, zonaCuerpo, notas, notasManuales, notasAsistente, disenoCatalogoId,
         agendaCliente, agendaFecha, agendaArtista, agendaHora, agendaEstilo,
         agendaZonaCuerpo, agendaObservaciones, agendaEstado, agendaPrecioManual,
         feedbackContactConsent
@@ -204,6 +217,8 @@ watch(
             tamanoCm: tamanoCm.value,
             zonaCuerpo: zonaCuerpo.value,
             notas: notas.value,
+            notasManuales: notasManuales.value,
+            notasAsistente: notasAsistente.value,
             disenoCatalogoId: disenoCatalogoId.value,
             agendaCliente: agendaCliente.value,
             agendaFecha: agendaFecha.value,
@@ -232,6 +247,29 @@ function mensajeError(error: unknown, fallback: string): string {
 function capitalizarPrimeraLetra(valor: string): string {
     const texto = valor.trim();
     return texto ? texto.charAt(0).toLocaleUpperCase('es-EC') + texto.slice(1) : '';
+}
+
+function actualizarNotasManuales(event: Event): void {
+    const value = (event.target as HTMLTextAreaElement).value;
+    notasManuales.value = value;
+    notasAsistente.value = '';
+    notas.value = value;
+}
+
+function capitalizarNotas(): void {
+    const currentNotes = notas.value.trim();
+    const assistantNotes = notasAsistente.value.trim();
+    if (assistantNotes && currentNotes.endsWith(assistantNotes)) {
+        const manualNotes = currentNotes.slice(0, -assistantNotes.length).trim();
+        notasManuales.value = capitalizarPrimeraLetra(manualNotes);
+        notasAsistente.value = capitalizarPrimeraLetra(assistantNotes);
+        notas.value = [notasManuales.value, notasAsistente.value].filter(Boolean).join('\n');
+        return;
+    }
+
+    notasManuales.value = capitalizarPrimeraLetra(currentNotes);
+    notasAsistente.value = '';
+    notas.value = notasManuales.value;
 }
 
 const disenoCatalogoSeleccionado = computed(() => disenosCatalogo.value.find(diseno => diseno.id === disenoCatalogoId.value) ?? null);
@@ -273,7 +311,7 @@ function seleccionarImagen(event: Event): void {
     imagenPreviewUrl.value = URL.createObjectURL(file);
 }
 
-function seleccionarDisenoCatalogo(): void {
+function seleccionarDisenoCatalogo(event?: Event): void {
     precioSimulado.value = null;
     rangoCotizado.value = null;
     analisisImagen.value = null;
@@ -289,6 +327,14 @@ function seleccionarDisenoCatalogo(): void {
     imagenPreviewUrl.value = '';
     const imageInput = document.querySelector<HTMLInputElement>('#imagen-diseno');
     if (imageInput) imageInput.value = '';
+    const typedId = event
+        ? (event.target as HTMLInputElement).value.trim()
+        : disenoCatalogoId.value.trim();
+    disenoCatalogoId.value = typedId;
+    const matchingDesign = disenosCatalogo.value.find(diseno => diseno.id.toLowerCase() === typedId.toLowerCase());
+    if (matchingDesign && matchingDesign.id !== disenoCatalogoId.value) {
+        disenoCatalogoId.value = matchingDesign.id;
+    }
     if (disenoCatalogoSeleccionado.value && !estilo.value.trim()) {
         estilo.value = disenoCatalogoSeleccionado.value.style;
     }
@@ -377,11 +423,10 @@ async function proponerDatosCita(): Promise<void> {
             filled.push('tamaño');
         }
         if (proposal.notes) {
-            if (!notas.value.includes(proposal.notes)) {
-                notas.value = [notas.value.trim(), proposal.notes].filter(Boolean).join('\n');
-                filled.push('notas');
-            }
+            filled.push('notas');
         }
+        notasAsistente.value = proposal.notes.trim();
+        notas.value = [notasManuales.value.trim(), notasAsistente.value].filter(Boolean).join('\n');
         if (!filled.length) {
             assistantMessage.value = 'No se encontró información suficiente para llenar los campos. Complétalos manualmente.';
         } else {
@@ -588,7 +633,16 @@ onMounted(async () => {
 });
 
 const mostrarCotizacion = async (): Promise<void> => {
-    if (!cliente.value.trim()) return;
+    errorCotizacion.value = '';
+    errorImagen.value = '';
+    if (!cliente.value.trim()) {
+        errorCotizacion.value = 'Escribe el nombre del cliente para generar la cotización.';
+        return;
+    }
+    if (disenoCatalogoId.value.trim() && !disenoCatalogoSeleccionado.value) {
+        errorImagen.value = 'No encontramos ese ID en el catálogo. Verifica el código o sube una foto.';
+        return;
+    }
     if (!isValidTattooSize(tamanoCm.value, zonaCuerpo.value)) {
         errorCotizacion.value = 'Indica un tamaño entre 1 y 40 cm. Deja 0 cm únicamente si eliges espalda completa.';
         return;
@@ -854,11 +908,14 @@ const agendarCita = async (): Promise<void> => {
                         </datalist>
                     </div>
                     <div class="campo">
-                        <label for="diseno-catalogo">Diseño del catálogo (opcional)</label>
-                        <select id="diseno-catalogo" v-model="disenoCatalogoId" :disabled="cargandoCatalogo || analizandoImagen" @change="seleccionarDisenoCatalogo">
-                            <option value="">{{ cargandoCatalogo ? 'Cargando catálogo...' : 'Elige un diseño por su ID o sube una foto' }}</option>
-                            <option v-for="diseno in disenosCatalogo" :key="diseno.id" :value="diseno.id">{{ diseno.id }} · {{ diseno.name }} · {{ diseno.style }}</option>
-                        </select>
+                        <label for="diseno-catalogo">ID del diseño del catálogo (opcional)</label>
+                        <input id="diseno-catalogo" v-model.trim="disenoCatalogoId" type="text" list="disenos-catalogo"
+                            :disabled="cargandoCatalogo || analizandoImagen"
+                            placeholder="Escribe el ID del diseño" @input="seleccionarDisenoCatalogo" />
+                        <datalist id="disenos-catalogo">
+                            <option v-for="diseno in disenosCatalogo" :key="diseno.id" :value="diseno.id" :label="`${diseno.name} · ${diseno.style}`"></option>
+                        </datalist>
+                        <small class="nota-cotizacion">{{ cargandoCatalogo ? 'Cargando catálogo...' : 'Escribe el ID o elígelo entre las sugerencias.' }}</small>
                         <label for="imagen-diseno">O sube una foto del diseño</label>
                         <input id="imagen-diseno" type="file" accept="image/jpeg,image/png,image/webp" :disabled="analizandoImagen" @change="seleccionarImagen" />
                         <small class="nota-cotizacion">Foto JPG, PNG o WebP · Máximo 5 MB. La IA la analiza al cotizar; se guarda con la solicitud de cita.</small>
@@ -871,7 +928,7 @@ const agendarCita = async (): Promise<void> => {
                     </div>
                     <div class="campo">
                         <label>Notas</label>
-                        <textarea v-model="notas" @blur="notas = capitalizarPrimeraLetra(notas)" rows="3" placeholder="Detalles opcionales del diseño" :disabled="analizandoImagen"></textarea>
+                        <textarea :value="notas" @input="actualizarNotasManuales" @blur="capitalizarNotas" rows="3" placeholder="Detalles opcionales del diseño" :disabled="analizandoImagen"></textarea>
                     </div>
                     <div class="contenedor-costo">
                         <span>{{ avisoCotizacion ? 'Cotización no disponible' : 'Rango preliminar estimado' }}</span>
