@@ -264,6 +264,12 @@ export class AdminComponent {
 
   async guardar(cita: CitaTatuaje): Promise<boolean> {
     try {
+      if (this.esSolicitudManual(cita) && cita.precio > 0) {
+        cita.observaciones = cita.observaciones.replace(
+          'Solicitud manual: precio pendiente de cotización; no se solicitó abono.',
+          'Solicitud manual: precio acordado; cita pendiente de confirmación.'
+        );
+      }
       await this.citasService.actualizarCita(cita);
       return true;
     } catch (error) {
@@ -272,7 +278,47 @@ export class AdminComponent {
     }
   }
 
+  esSolicitudManual(cita: CitaTatuaje): boolean {
+    return cita.paymentMethod === 'none' || cita.observaciones.includes('Solicitud manual:');
+  }
+
+  puedeConfirmarCita(cita: CitaTatuaje): boolean {
+    if (this.esSolicitudManual(cita) && cita.paymentMethod === 'none') {
+      if (cita.estado === 'Confirmada') {
+        return Boolean(cita.paymentReceiptUrl) && !cita.paymentVerifiedAt;
+      }
+      return cita.estado === 'Pendiente'
+        && (Boolean(cita.paymentReceiptUrl) || (Number.isFinite(cita.precio) && cita.precio > 0));
+    }
+
+    if (cita.estado !== 'Pendiente') return false;
+    const hasSimulatedPayment = cita.paymentMethod === 'simulated'
+      && Boolean(cita.simulatedPaymentReference)
+      && Number(cita.simulatedPaymentAmount) > 0;
+    return Boolean(cita.paymentReceiptUrl) || hasSimulatedPayment;
+  }
+
+  textoConfirmacion(cita: CitaTatuaje): string {
+    if (this.esSolicitudManual(cita) && cita.paymentMethod === 'none') {
+      return cita.paymentReceiptUrl ? 'Verificar comprobante de abono' : 'Confirmar cita con precio acordado';
+    }
+    return 'Verificar y confirmar pago';
+  }
+
   async confirmarCita(cita: CitaTatuaje) {
+    if (this.esSolicitudManual(cita) && cita.paymentMethod === 'none' && !cita.paymentReceiptUrl) {
+      if (cita.estado !== 'Pendiente' || !Number.isFinite(cita.precio) || cita.precio <= 0) {
+        alert('Registra un precio acordado mayor que cero antes de confirmar la cita.');
+        return;
+      }
+      try {
+        await this.citasService.confirmarCitaManual(cita.id, cita.precio);
+      } catch (error) {
+        alert(error instanceof Error ? error.message : 'No se pudo confirmar la cita manual.');
+      }
+      return;
+    }
+
     const hasSimulatedPayment = cita.paymentMethod === 'simulated'
       && Boolean(cita.simulatedPaymentReference)
       && Number(cita.simulatedPaymentAmount) > 0;

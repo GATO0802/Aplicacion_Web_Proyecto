@@ -13,7 +13,7 @@ export interface CitaTatuaje {
   catalogDesignId?: string | null;
   catalogImageUrl?: string | null;
   paymentReceiptUrl?: string | null;
-  paymentMethod?: 'transfer' | 'simulated';
+  paymentMethod?: 'transfer' | 'simulated' | 'none';
   simulatedPaymentAmount?: number | null;
   simulatedPaymentReference?: string | null;
   depositAmountDue?: number | null;

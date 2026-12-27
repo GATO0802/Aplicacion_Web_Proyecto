@@ -160,7 +160,7 @@
           </select>
         </div>
         <div class="field-row">
-          <label>Precio</label>
+          <label>{{ esSolicitudManual(cita) ? 'Precio acordado (USD)' : 'Precio' }}</label>
           <input type="number" min="0" [(ngModel)]="cita.precio" />
         </div>
         <div class="field-row field-row-span-2">
@@ -188,12 +188,16 @@
           </span>
         </div>
         <div *ngIf="cita.paymentMethod !== 'simulated'" class="field-row field-row-span-2">
-          <label>Abono requerido (25 % de la cotización)</label>
-          <span>
+          <label>{{ esSolicitudManual(cita) ? 'Abono requerido (25 % del precio acordado)' : 'Abono requerido (25 % de la cotización)' }}</label>
+          <span *ngIf="esSolicitudManual(cita) && cita.precio <= 0">Se calculará cuando registres el precio acordado.</span>
+          <span *ngIf="!esSolicitudManual(cita) || cita.precio > 0">
             ${{ (cita.depositAmountDue ?? cita.precio / 4).toFixed(2) }}
             <ng-container *ngIf="cita.depositDiscountCode">· Cupón {{ cita.depositDiscountCode }} (10 %)</ng-container>
             <ng-container *ngIf="cita.referralSource">· Referencia {{ cita.referralSource }}</ng-container>
           </span>
+          <small *ngIf="esSolicitudManual(cita) && cita.paymentMethod === 'none' && cita.precio > 0">
+            Puedes confirmar la cita con el precio acordado, aunque aún no haya comprobante. El cliente podrá adjuntarlo después desde su historial.
+          </small>
         </div>
         <div class="field-row field-row-span-2">
           <label>Seguimiento opcional</label>
@@ -203,7 +207,7 @@
           <label>Análisis de IA</label>
           <span>{{ cita.aiAnalysis.style }} · Complejidad {{ cita.aiAnalysis.complexity }} · Líneas {{ cita.aiAnalysis.lineDetail }} · Sombreado {{ cita.aiAnalysis.shading }} · Colores {{ cita.aiAnalysis.colors.join(', ') }}</span>
         </div>
-        <div *ngIf="cita.estado === 'Pendiente'" class="field-row field-row-span-2 discount-editor">
+        <div *ngIf="cita.estado === 'Pendiente' && !esSolicitudManual(cita)" class="field-row field-row-span-2 discount-editor">
           <label>Precio final acordado (USD)</label>
           <div class="discount-controls">
             <input type="number" min="0" [max]="cita.precio" step="0.01" [ngModel]="precioFinalDescuento()[cita.id] ?? null" (ngModelChange)="setPrecioFinalDescuento(cita.id, $event)" [name]="'discount-' + cita.id" />
@@ -229,10 +233,10 @@
           <button
             class="success"
             type="button"
-            [disabled]="cita.estado === 'Confirmada' || (!cita.paymentReceiptUrl && !(cita.paymentMethod === 'simulated' && cita.simulatedPaymentReference && cita.simulatedPaymentAmount))"
+            [disabled]="!puedeConfirmarCita(cita)"
             (click)="confirmarCita(cita)"
           >
-            Verificar y confirmar pago
+            {{ textoConfirmacion(cita) }}
           </button>
           <button class="primary" (click)="guardar(cita)">Guardar</button>
           <button class="danger" (click)="eliminar(cita.id)">Eliminar</button>
