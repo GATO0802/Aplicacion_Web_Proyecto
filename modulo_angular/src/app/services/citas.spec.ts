@@ -74,6 +74,60 @@ describe('CitasService', () => {
     expect(service).toBeTruthy();
   });
 
+  it('keeps the storage API prefix when building signed attachment URLs', async () => {
+    localStorage.setItem('supabase_url', 'https://example.supabase.co');
+    localStorage.setItem('supabase_key', 'public-test-key');
+    localStorage.setItem('token', 'test-token');
+
+    const appointment = {
+      ...makeRemoteAppointment('pendiente'),
+      payment_receipt_path: 'user-1/appointment-1/receipt.jpg'
+    };
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify([appointment]), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        signedURL: '/object/sign/tattoo-attachments/user-1/appointment-1/receipt.jpg?token=test'
+      }), { status: 200 }));
+
+    await service.cargarCitasRemotas();
+
+    expect(service.citas()[0].paymentReceiptUrl).toBe(
+      'https://example.supabase.co/storage/v1/object/sign/tattoo-attachments/user-1/appointment-1/receipt.jpg?token=test'
+    );
+  });
+
+  it('confirms a manual appointment using its agreed price without verifying payment', async () => {
+    seedAdminAppointment();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify([{
+        ...makeRemoteAppointment('confirmada'),
+        payment_method: 'none'
+      }]), { status: 200 }));
+
+    await service.confirmarCitaManual('appointment-1', 150);
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(String(fetchSpy.mock.calls[0][0])).toContain('/rpc/confirm_manual_appointment');
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toEqual({
+      p_id: 'appointment-1',
+      p_price: 150
+    });
+    expect(service.citas()[0].estado).toBe('Confirmada');
+    expect(service.citas()[0].paymentVerifiedAt).toBeNull();
+  });
+
+  it('rejects manual confirmation without a positive agreed price', async () => {
+    seedAdminAppointment();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    await expect(service.confirmarCitaManual('appointment-1', 0)).rejects.toThrow(
+      'Registra un precio acordado mayor que cero antes de confirmar la cita.'
+    );
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('refreshes the appointment and rejects a save based on a stale status', async () => {
     localStorage.setItem('supabase_url', 'https://example.supabase.co');
     localStorage.setItem('supabase_key', 'public-test-key');

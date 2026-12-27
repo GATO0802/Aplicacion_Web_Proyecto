@@ -538,6 +538,45 @@ export async function applyAppointmentDiscount(appointmentId: string, code: stri
   return result as { original_price: number; final_price: number };
 }
 
+export async function uploadManualAppointmentReceipt(
+  appointmentId: string,
+  receipt: File
+): Promise<{ path: string; depositAmountDue: number }> {
+  await validateUpload(receipt, ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], 'comprobante');
+
+  const user = await currentUser();
+  const client = getAuthenticatedSupabaseClient();
+  const extension = receipt.type === 'application/pdf'
+    ? 'pdf'
+    : receipt.type === 'image/jpeg'
+      ? 'jpg'
+      : receipt.type.split('/')[1];
+  const path = `${user.id}/${appointmentId}/manual-receipt-${crypto.randomUUID()}.${extension}`;
+  const { error: uploadError } = await client.storage.from('tattoo-attachments').upload(path, receipt);
+  if (uploadError) throw uploadError;
+
+  try {
+    const { data, error } = await client.rpc('submit_manual_appointment_payment', {
+      p_id: appointmentId,
+      p_payment_receipt_path: path
+    });
+    if (error) throw error;
+
+    const depositAmountDue = Number(data);
+    if (!Number.isFinite(depositAmountDue) || depositAmountDue <= 0) {
+      throw new Error('No se recibió un importe de abono válido para la cita.');
+    }
+
+    return { path, depositAmountDue };
+  } catch (error) {
+    const { error: cleanupError } = await client.storage.from('tattoo-attachments').remove([path]);
+    if (cleanupError) {
+      throw new Error(`No se pudo registrar el comprobante y tampoco eliminar el archivo cargado: ${cleanupError.message}`);
+    }
+    throw error;
+  }
+}
+
 export async function cancelMyAppointment(appointmentId: string): Promise<void> {
   const { error } = await getAuthenticatedSupabaseClient().rpc('cancel_appointment_for_client', {
     p_id: appointmentId

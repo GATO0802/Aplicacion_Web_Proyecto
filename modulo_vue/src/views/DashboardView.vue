@@ -44,7 +44,7 @@ const errorImagen = ref('');
 const avisoCotizacion = ref('');
 const analizandoImagen = ref(false);
 const errorCotizacion = ref('');
-const manualBooking = ref(false);
+const manualBooking = ref(true);
 const imagenComprobante = ref<File | null>(null);
 const nombreComprobante = ref('');
 const datosPago = ref<PaymentSettings | null>(null);
@@ -646,15 +646,6 @@ function copiarDatosSimuladorACita(): void {
     agendaObservaciones.value = notas.value.trim();
 }
 
-function activarAgendamientoManual(): void {
-    copiarDatosSimuladorACita();
-    manualBooking.value = true;
-    errorCotizacion.value = '';
-    limpiarComprobante();
-    simulatedPayment.value = null;
-    simulatedPaymentMessage.value = '';
-}
-
 const mostrarCotizacion = async (): Promise<void> => {
     errorCotizacion.value = '';
     errorImagen.value = '';
@@ -851,7 +842,7 @@ const agendarCita = async (): Promise<void> => {
         paymentMethod.value = 'transfer';
         simulatedPayment.value = null;
         simulatedPaymentMessage.value = '';
-        manualBooking.value = false;
+        manualBooking.value = true;
         paymentOrder.value = crypto.randomUUID();
         sessionStorage.removeItem(BORRADOR_CITA_KEY);
     } catch (error) {
@@ -994,19 +985,11 @@ const agendarCita = async (): Promise<void> => {
 
             <section class="panel-listado panel-agendamiento">
                 <h2>Agendar Cita</h2>
-                <p v-if="!manualBooking" class="nota-cotizacion">
-                    Puedes completar esta solicitud manualmente si todavía no tienes una cotización.
-                </p>
-                <button
-                    v-if="!manualBooking && !rangoCotizado"
-                    type="button"
-                    class="boton-secundario"
-                    @click="activarAgendamientoManual"
-                >
-                    Agendar sin cotización ni pago
-                </button>
                 <p v-if="manualBooking" class="nota-cotizacion" role="status">
-                    Solicitud manual: no se requiere cotización, diseño ni pago. El estudio revisará la solicitud y confirmará el precio.
+                    Completa esta solicitud con los datos acordados. El estudio confirmará el precio y podrás adjuntar el comprobante a esta misma cita desde tu historial.
+                </p>
+                <p v-else class="nota-cotizacion">
+                    Cotización preliminar lista. Completa el abono para enviar la solicitud.
                 </p>
                 <form @submit.prevent="agendarCita">
                     <div class="form-grid-agenda">
@@ -1047,7 +1030,7 @@ const agendarCita = async (): Promise<void> => {
                         </div>
                         <div class="campo">
                             <label>Precio</label>
-                            <strong>{{ manualBooking ? 'Pendiente de cotización · sin abono' : rangoCotizado ? `$${agendaPrecioAutomatico.toFixed(2)} provisional` : 'Genera una cotización o elige el modo manual' }}</strong>
+                            <strong>{{ manualBooking ? 'Pendiente de acordar · sin abono' : rangoCotizado ? `$${agendaPrecioAutomatico.toFixed(2)} provisional` : 'Genera una cotización primero' }}</strong>
                         </div>
                         <div class="campo">
                             <label>Tamaño (cm): {{ agendaTamanoCm === 0 ? '0 · espalda completa' : agendaTamanoCm }}</label>

@@ -7,9 +7,12 @@ import {
   getAppointmentMessages,
   getCompletedAppointmentsForAdmin,
   getMyAppointments,
+  getPaymentSettings,
   sendAppointmentMessage,
+  uploadManualAppointmentReceipt,
   type Appointment,
-  type AppointmentMessage
+  type AppointmentMessage,
+  type PaymentSettings
 } from '../services/clientPortal';
 
 const appointments = ref<Appointment[]>([]);
@@ -27,6 +30,44 @@ const erroresDescuento = ref<Record<string, string>>({});
 const erroresCita = ref<Record<string, string>>({});
 const archivosPrivados = ref<Record<string, string>>({});
 const procesandoCita = ref<Record<string, boolean>>({});
+const comprobantesSeleccionados = ref<Record<string, File | undefined>>({});
+const erroresComprobante = ref<Record<string, string>>({});
+const datosPago = ref<PaymentSettings | null>(null);
+const errorDatosPago = ref('');
+
+function esSolicitudManual(cita: Appointment): boolean {
+  return cita.payment_method === 'none' || Boolean(cita.notes?.includes('Solicitud manual:'));
+}
+
+function calcularAbono(precio: number): number {
+  return Math.round(Number(precio) * 0.25 * 100) / 100;
+}
+
+function seleccionarComprobante(event: Event, citaId: string): void {
+  const input = event.target as HTMLInputElement;
+  comprobantesSeleccionados.value[citaId] = input.files?.[0];
+  erroresComprobante.value[citaId] = '';
+}
+
+async function enviarComprobante(cita: Appointment): Promise<void> {
+  const receipt = comprobantesSeleccionados.value[cita.id];
+  if (!receipt) {
+    erroresComprobante.value[cita.id] = 'Selecciona el comprobante de la transferencia.';
+    return;
+  }
+
+  procesandoCita.value[cita.id] = true;
+  erroresComprobante.value[cita.id] = '';
+  try {
+    const result = await uploadManualAppointmentReceipt(cita.id, receipt);
+    cita.payment_receipt_path = result.path;
+    delete comprobantesSeleccionados.value[cita.id];
+  } catch (cause) {
+    erroresComprobante.value[cita.id] = getErrorMessage(cause, 'No se pudo enviar el comprobante.');
+  } finally {
+    procesandoCita.value[cita.id] = false;
+  }
+}
 
 function getErrorMessage(cause: unknown, fallback: string): string {
   if (cause instanceof Error) return cause.message;
@@ -144,6 +185,19 @@ onMounted(async () => {
       ? await getCompletedAppointmentsForAdmin()
       : await getMyAppointments();
     if (!esAdmin) {
+      if (appointments.value.some(cita =>
+        cita.status === 'pendiente'
+        && esSolicitudManual(cita)
+        && cita.payment_method === 'none'
+        && Number(cita.price) > 0
+        && !cita.payment_receipt_path
+      )) {
+        try {
+          datosPago.value = await getPaymentSettings();
+        } catch (cause) {
+          errorDatosPago.value = getErrorMessage(cause, 'No se pudieron cargar los datos de transferencia.');
+        }
+      }
       for (const cita of appointments.value) {
         if (cita.tattoo_reference_path) {
           try {
@@ -188,11 +242,15 @@ onMounted(async () => {
             <span>Zona: {{ cita.body_area }}</span>
             <span v-if="cita.size_cm">Tamaño: {{ cita.size_cm }} cm</span>
             <span v-if="cita.original_price && cita.original_price !== cita.price">Precio anterior: ${{ Number(cita.original_price).toFixed(2) }}</span>
-            <span>Precio actual: ${{ Number(cita.price).toFixed(2) }}</span>
+            <span v-if="esSolicitudManual(cita) && Number(cita.price) <= 0">Precio: Pendiente de acordar</span>
+            <span v-else>Precio acordado: ${{ Number(cita.price).toFixed(2) }}</span>
+            <span v-if="esSolicitudManual(cita) && Number(cita.price) > 0">
+              Abono requerido (25 %): ${{ calcularAbono(cita.price).toFixed(2) }}
+            </span>
             <span v-if="cita.catalog_design_id">Diseño del catálogo: ID {{ cita.catalog_design_id }}</span>
             <span v-if="cita.notes">Comentario: {{ cita.notes }}</span>
           </div>
-          <div v-if="cita.catalog_image_url || cita.tattoo_reference_path" class="reference-preview">
+          <div v-if="cita.catalog_image_url || cita.tattoo_reference_path || cita.payment_receipt_path" class="reference-preview">
             <a v-if="cita.tattoo_reference_path" href="#" @click.prevent="abrirArchivo(cita.tattoo_reference_path, cita.id, 'reference')">
               <img v-if="archivosPrivados[`${cita.id}:reference`]" :src="archivosPrivados[`${cita.id}:reference`]" alt="Diseño de referencia adjunto" />
               Ver referencia subida
@@ -200,7 +258,7 @@ onMounted(async () => {
             <a v-if="cita.catalog_image_url" :href="cita.catalog_image_url" target="_blank" rel="noopener noreferrer">Abrir diseño del catálogo</a>
             <button v-if="cita.payment_receipt_path" class="reprint-button" type="button" @click="abrirArchivo(cita.payment_receipt_path, cita.id, 'receipt')">Ver comprobante</button>
           </div>
-          <div v-if="cita.status === 'pendiente'" class="discount-form">
+          <div v-if="cita.status === 'pendiente' && !esSolicitudManual(cita)" class="discount-form">
             <label :for="`discount-${cita.id}`">¿Acordaste otro precio con el admin? Ingresa el código que te enviaron</label>
             <div class="discount-row">
               <input :id="`discount-${cita.id}`" v-model="codigosDescuento[cita.id]" placeholder="Código de descuento" />
@@ -208,6 +266,38 @@ onMounted(async () => {
             </div>
             <p v-if="erroresDescuento[cita.id]" class="error">{{ erroresDescuento[cita.id] }}</p>
           </div>
+          <div
+            v-if="['pendiente', 'confirmada'].includes(cita.status) && esSolicitudManual(cita) && cita.payment_method === 'none' && Number(cita.price) > 0 && !cita.payment_receipt_path && !cita.payment_verified_at"
+            class="manual-payment"
+          >
+            <strong>Precio acordado: ${{ Number(cita.price).toFixed(2) }}</strong>
+            <p>Transfiere el abono del 25 %: <strong>${{ calcularAbono(cita.price).toFixed(2) }}</strong></p>
+            <p v-if="cita.status === 'confirmada'">La cita ya está confirmada; puedes adjuntar el comprobante del abono aquí después de transferir.</p>
+            <template v-if="datosPago">
+              <p>Titular: {{ datosPago.account_holder }} · {{ datosPago.bank_name }} · {{ datosPago.account_type }}</p>
+              <p>Cuenta: {{ datosPago.account_number }}<span v-if="datosPago.account_id_number"> · Identificación: {{ datosPago.account_id_number }}</span></p>
+            </template>
+            <p v-else-if="errorDatosPago" class="error">{{ errorDatosPago }}</p>
+            <label :for="`manual-receipt-${cita.id}`">Comprobante de transferencia (JPG, PNG, WebP o PDF; máximo 5 MB)</label>
+            <input
+              :id="`manual-receipt-${cita.id}`"
+              type="file"
+              accept="image/jpeg,image/png,image/webp,application/pdf"
+              :disabled="procesandoCita[cita.id]"
+              @change="seleccionarComprobante($event, cita.id)"
+            />
+            <button type="button" class="reprint-button" :disabled="procesandoCita[cita.id]" @click="enviarComprobante(cita)">
+              {{ procesandoCita[cita.id] ? 'Enviando...' : 'Enviar comprobante a esta cita' }}
+            </button>
+            <p v-if="erroresComprobante[cita.id]" class="error" role="alert">{{ erroresComprobante[cita.id] }}</p>
+          </div>
+          <p
+            v-if="esSolicitudManual(cita) && cita.payment_receipt_path && !cita.payment_verified_at"
+            class="pending-note"
+          >
+            <template v-if="cita.status === 'confirmada'">Comprobante enviado; el admin revisará el abono de tu cita confirmada.</template>
+            <template v-else>Comprobante enviado; el admin revisará el abono antes de confirmar la cita.</template>
+          </p>
           <div v-if="cita.status !== 'completada' && cita.status !== 'cancelada'" class="chat-box">
             <button type="button" class="reprint-button" @click="abrirChat(cita)">
               {{ chatAbierto[cita.id] ? 'Cerrar chat con el admin' : 'Hablar con el admin sobre el precio' }}
@@ -231,7 +321,12 @@ onMounted(async () => {
               ({{ cita.simulated_payment_reference }}). No se realizó un cargo real; la cita espera la revisión del admin.
             </template>
             <template v-else-if="cita.payment_method === 'none'">
-              Solicitud manual pendiente de revisión; no se registró cotización ni pago.
+              <template v-if="Number(cita.price) > 0">
+                Precio acordado: ${{ Number(cita.price).toFixed(2) }}. Abono requerido (25 %): ${{ calcularAbono(cita.price).toFixed(2) }}.
+              </template>
+              <template v-else>
+                Solicitud manual pendiente; el precio todavía está por acordar y no se requiere pago.
+              </template>
             </template>
             <template v-else>
               La cita queda pendiente hasta que el admin revise el comprobante de transferencia y la confirme.
@@ -246,4 +341,5 @@ onMounted(async () => {
 
 <style scoped>
 .history-page { min-height: 100vh; padding: 2rem; background: #0f0f0f; color: #f3f4f6; font-family: Raleway, Arial, sans-serif; }.history-header { max-width: 960px; margin: 0 auto 1.5rem; display: flex; justify-content: space-between; gap: 1rem; }.history-header h1 { margin: .2rem 0; font-family: 'Playfair Display', serif; }.history-header p { margin: 0; color: #9ca3af; }.eyebrow { color: #fbbf24 !important; text-transform: uppercase; font-size: .75rem; font-weight: 700; letter-spacing: .08em; }.panel { max-width: 960px; margin: 0 auto 1rem; padding: 1.25rem; background: #1a1a1a; border: 1px solid rgba(255,255,255,.12); border-radius: 8px; }.panel h2 { margin: 0; }.completed-heading { display: flex; justify-content: space-between; align-items: end; gap: 1rem; margin-bottom: 1rem; }.history-search { display: grid; gap: .4rem; color: #d1d5db; font-size: .85rem; min-width: 270px; }.history-search input { padding: .65rem .75rem; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; background: rgba(255,255,255,.05); color: #f3f4f6; font: inherit; }.appointment { display: grid; grid-template-columns: 1fr auto; gap: .5rem 1rem; border-top: 1px solid rgba(255,255,255,.1); padding: 1rem 0; }.appointment strong, .appointment span { display: block; }.appointment div span, .empty { color: #9ca3af; margin-top: .25rem; }.details { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .45rem 1rem; color: #d1d5db; font-size: .9rem; }.details span { margin: 0; }.reprint-button, .discount-row button, .cancel-button { justify-self: start; padding: .6rem .8rem; border: 0; border-radius: 6px; background: #f59e0b; color: #111827; font-weight: 700; cursor: pointer; }.status { text-transform: capitalize; border-radius: 999px; padding: .25rem .6rem; height: fit-content; font-size: .8rem; font-weight: 700; background: rgba(245,158,11,.18); color: #fcd34d; }.confirmada { background: rgba(59,130,246,.18); color: #93c5fd; }.completada { background: rgba(34,197,94,.18); color: #86efac; }.error { color: #fca5a5; background: rgba(239,68,68,.12); }.reference-preview, .discount-form, .chat-box, .chat-thread { grid-column: 1 / -1; display: grid; gap: .6rem; }.reference-preview { grid-template-columns: repeat(auto-fit, minmax(160px, max-content)); align-items: start; }.reference-preview img { display: block; max-width: 180px; max-height: 180px; object-fit: contain; border-radius: 6px; }.discount-form label, .pending-note { color: #fcd34d; font-size: .88rem; }.discount-row { display: flex; gap: .5rem; }.discount-row input { min-width: 0; flex: 1; padding: .65rem .75rem; border: 1px solid rgba(255,255,255,.15); border-radius: 6px; background: rgba(255,255,255,.05); color: #f3f4f6; font: inherit; }.chat-thread { padding: .75rem; border: 1px solid rgba(255,255,255,.1); border-radius: 6px; }.chat-message { margin: 0; padding: .5rem .65rem; border-radius: 6px; background: rgba(255,255,255,.06); }.admin-message { background: rgba(245,158,11,.12); }.cancel-button { background: #7f1d1d; color: #fecaca; }.pending-note { margin: 0; } @media (max-width: 620px) { .history-page { padding: 1rem; }.history-header, .completed-heading { flex-direction: column; align-items: stretch; }.history-search { min-width: 0; }.details { grid-template-columns: 1fr; }.discount-row { flex-direction: column; } }
+.manual-payment { grid-column: 1 / -1; display: grid; gap: .55rem; padding: 1rem; border: 1px solid rgba(245, 158, 11, .35); border-radius: 6px; background: rgba(245, 158, 11, .06); }.manual-payment p { margin: 0; color: #d1d5db; }.manual-payment label { color: #fcd34d; font-size: .88rem; }.manual-payment input[type="file"] { max-width: 100%; color: #d1d5db; }.manual-payment button:disabled { opacity: .6; cursor: wait; }
 </style>

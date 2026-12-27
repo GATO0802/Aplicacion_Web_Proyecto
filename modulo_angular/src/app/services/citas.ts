@@ -357,7 +357,7 @@ export class CitasService {
       size_cm: number | null; tattoo_reference_path: string | null; catalog_design_id: string | null;
       catalog_image_url: string | null; payment_receipt_path: string | null; ai_analysis: CitaTatuaje['aiAnalysis'];
       original_price: number | null; payment_verified_at: string | null; user_id: string;
-      payment_method: 'transfer' | 'simulated'; simulated_payment_amount: number | null;
+      payment_method: 'transfer' | 'simulated' | 'none'; simulated_payment_amount: number | null;
       simulated_payment_reference: string | null;
       deposit_amount_due: number | null; deposit_discount_code: string | null;
       referral_source: string | null; feedback_contact_consent: boolean;
@@ -414,7 +414,13 @@ export class CitasService {
     if (!response.ok) throw await this.getResponseError(response, 'No se pudo abrir un archivo adjunto.');
     const data = await response.json() as { signedURL?: string };
     if (!data.signedURL) throw new Error('Supabase no devolvió el enlace temporal del archivo.');
-    return new URL(data.signedURL, config.url).toString();
+    if (/^https?:\/\//i.test(data.signedURL)) return data.signedURL;
+
+    const signedPath = data.signedURL.replace(/^\/+/, '');
+    const storagePath = signedPath.startsWith('storage/v1/')
+      ? signedPath
+      : `storage/v1/${signedPath}`;
+    return new URL(`/${storagePath}`, config.url).toString();
   }
 
   async confirmarPago(id: string): Promise<void> {
@@ -430,6 +436,26 @@ export class CitasService {
       body: JSON.stringify({ p_id: id })
     });
     if (!response.ok) throw await this.getResponseError(response, 'No se pudo confirmar el pago.');
+    await this.cargarCitasRemotas();
+  }
+
+  async confirmarCitaManual(id: string, price: number): Promise<void> {
+    if (!Number.isFinite(price) || price <= 0) {
+      throw new Error('Registra un precio acordado mayor que cero antes de confirmar la cita.');
+    }
+
+    const config = this.getRemoteConfig();
+    if (!config) throw new Error('No se encontró la configuración de Supabase.');
+    const response = await fetch(`${config.url}/rest/v1/rpc/confirm_manual_appointment`, {
+      method: 'POST',
+      headers: {
+        apikey: config.key,
+        Authorization: `Bearer ${config.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ p_id: id, p_price: price })
+    });
+    if (!response.ok) throw await this.getResponseError(response, 'No se pudo confirmar la cita manual.');
     await this.cargarCitasRemotas();
   }
 
